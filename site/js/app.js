@@ -67,6 +67,85 @@
     return { all, news, local };
   };
 
+  /* ---------- Source linking ---------- */
+  const SOURCE_HINTS = [
+    ['官方博客', ['blog']], ['开放平台', ['platform']], ['官方微博', ['weibo']],
+    ['微博', ['weibo']], ['36氪', ['36kr']], ['澎湃', ['thepaper']],
+    ['本地宝', ['bendibao']], ['B站', ['bilibili']], ['哔哩', ['bilibili']],
+    ['IT之家', ['ithome']], ['TechNode', ['technode']], ['新华', ['xinhuanet']],
+    ['新浪', ['sina']], ['新京报', ['bjnews']], ['北京日报', ['bjd']],
+    ['国资委', ['sasac']], ['人社部', ['mohrss']], ['中国政府网', ['gov.cn']],
+    ['人民政府', ['gov.cn']], ['宜宾发布', ['yibinrm']], ['宜宾市融媒体', ['yibinrm']],
+    ['宜宾', ['yibin']], ['四川观察', ['sctv']], ['四川新闻网', ['scnews', 'newssc']],
+    ['四川', ['sc.gov', 'scnews', 'sctv']], ['广播电视台', ['cditv']],
+    ['教育厅', ['edu.']], ['招聘', ['hotjob', 'rczp', '91kaoxin']], ['校招', ['hotjob']],
+    ['铁路', ['railway', 'rczp']], ['Kimi', ['kimi']], ['OpenAI Developers', ['x.com']], ['OpenAI', ['openai']],
+    ['Anthropic', ['anthropic', 'claude']], ['Claude', ['claude', 'anthropic']],
+    ['Layoffs', ['layoffs']], ['Endava', ['endava']], ['Hapoalim', ['hapoalim']],
+    ['Globes', ['globes']], ['Infobae', ['infobae']], ['Fortune', ['fortune']],
+    ['MarkTechPost', ['marktechpost']], ['TestingCatalog', ['testingcatalog']],
+    ['9to5Mac', ['9to5mac']], ['City A.M.', ['cityam']], ['Irish Times', ['irishtimes']],
+    ['AInvest', ['ainvest']], ['Economic Times', ['economictimes']],
+    ['Revelio', ['reveliolabs']], ['EconoTimes', ['econotimes']],
+    ['Employer Branding', ['employerbranding']], ['FourWeekMBA', ['fourweekmba']],
+    ['Daily AI Thread', ['dailyaithread']], ['Molroo', ['molroo']],
+    ['TechSifted', ['techsifted']], ["Tom’s Hardware", ['tomshardware']],
+    ["Tom's Hardware", ['tomshardware']], ['SK hynix', ['skhynix']],
+    ['Dev Community', ['dev.to']], ['Valley Morning', ['podcasts.apple']]
+  ];
+  const SOURCE_STOP = new Set(['the', 'and', 'for', 'with', 'news', 'daily', 'morning', 'briefing', 'official', 'center', 'help', 'developers', 'website', 'www', 'com', 'http', 'https', 'html', 'podcasts']);
+  function sourceScore(label, url) {
+    const cleanUrl = String(url || '').toLowerCase();
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch {}
+    const normHost = host.replace(/[^a-z0-9]+/g, '');
+    const normUrl = cleanUrl.replace(/[^a-z0-9]+/g, '');
+    const lowLabel = label.toLowerCase();
+    let score = 0;
+    for (const [phrase, hints] of SOURCE_HINTS) {
+      if (lowLabel.includes(phrase.toLowerCase())) {
+        for (const hint of hints) {
+          if (host.includes(hint)) score += 10;
+          else if (cleanUrl.includes(hint)) score += 2;
+        }
+      }
+    }
+    const tokens = (lowLabel.match(/[a-z0-9]{3,}/g) || []).filter(t => !/^\d+$/.test(t) && !SOURCE_STOP.has(t));
+    for (const t of tokens) {
+      const nt = t.replace(/[^a-z0-9]/g, '');
+      if (nt && normHost.includes(nt)) score += 8;
+      else if (nt && normUrl.includes(nt)) score += 1;
+    }
+    if (/公告|新闻稿/.test(label) && /(\.pdf|prnewswire|investors|91kaoxin|bendibao)/.test(cleanUrl)) score += 1;
+    return score;
+  }
+  function pairSources(srcText, urls) {
+    let parts = String(srcText || '').split(/[；;]\s*/).map(s => s.trim()).filter(Boolean);
+    if (urls.length > parts.length) {
+      parts = parts.flatMap(p => p.includes('/') ? p.split('/').map(s => s.trim()).filter(Boolean) : p);
+    }
+    const pairs = parts.map(name => ({ name, url: '' }));
+    const used = new Set();
+    const cands = [];
+    parts.forEach((part, pi) => urls.forEach((u, ui) => {
+      const sc = sourceScore(part, u);
+      if (sc > 0) cands.push({ pi, ui, sc });
+    }));
+    cands.sort((a, b) => b.sc - a.sc || a.pi - b.pi || a.ui - b.ui);
+    for (const c of cands) {
+      if (pairs[c.pi].url || used.has(c.ui)) continue;
+      pairs[c.pi].url = urls[c.ui];
+      used.add(c.ui);
+    }
+    const remParts = pairs.filter(p => !p.url);
+    const remUrls = urls.map((_, i) => i).filter(i => !used.has(i));
+    if (remParts.length && remParts.length === remUrls.length) {
+      remParts.forEach((p, k) => { p.url = urls[remUrls[k]]; used.add(remUrls[k]); });
+    }
+    const extra = urls.filter((_, i) => !used.has(i));
+    return { pairs, extra };
+  }
+
   /* ---------- Unlock ---------- */
   async function decryptVault(code) {
     const res = await fetch(`data/meta.json?ts=${Date.now()}`, { cache: 'no-store' });
@@ -212,25 +291,31 @@
     const source = $('.card-source', node);
     const srcText = item.source || '';
     const allUrls = (item.urls && item.urls.length) ? item.urls : (url ? [url] : []);
-    const srcParts = srcText.split(/[；;]\s*/).map(s => s.trim()).filter(Boolean);
-    if (srcParts.length || allUrls.length) {
+    const { pairs, extra } = pairSources(srcText, allUrls);
+    if (pairs.length || extra.length) {
       const label = document.createElement('span');
       label.className = 'source-label';
       label.textContent = '来源';
       source.appendChild(label);
       const link = (text, href, cls = '') => {
         const a = document.createElement('a');
-        a.href = href || url || allUrls[0] || '#';
+        a.href = href;
         a.target = '_blank';
         a.rel = 'noopener';
         if (cls) a.className = cls;
         a.innerHTML = highlight(text, ctx.query || '');
         return a;
       };
-      if (srcParts.length) {
-        srcParts.forEach((part, i) => {
-          source.appendChild(link(part, allUrls[i]));
-          if (i < srcParts.length - 1) {
+      const plain = text => {
+        const span = document.createElement('span');
+        span.className = 'source-plain';
+        span.innerHTML = highlight(text, ctx.query || '');
+        return span;
+      };
+      if (pairs.length) {
+        pairs.forEach((p, i) => {
+          source.appendChild(p.url ? link(p.name, p.url) : plain(p.name));
+          if (i < pairs.length - 1) {
             const sep = document.createElement('span');
             sep.className = 'source-sep';
             sep.textContent = '；';
@@ -238,18 +323,17 @@
           }
         });
       } else {
-        source.appendChild(link('查看原文', url));
+        source.appendChild(link('查看原文', url || allUrls[0] || '#'));
       }
-      const extra = allUrls.length - Math.max(srcParts.length, 1);
-      if (extra > 0) {
+      if (extra.length) {
         const wrap = document.createElement('details');
         wrap.className = 'more-links';
         const summary = document.createElement('summary');
-        summary.textContent = `另有 ${extra} 个来源链接`;
+        summary.textContent = `另有 ${extra.length} 个来源链接`;
         wrap.appendChild(summary);
         const list = document.createElement('div');
         list.className = 'more-link-list';
-        allUrls.slice(Math.max(srcParts.length, 1)).forEach((u, idx) => {
+        extra.forEach((u, idx) => {
           const text = (() => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return `链接 ${idx + 1}`; } })();
           list.appendChild(link(`${text} ↗`, u, 'more-link'));
         });

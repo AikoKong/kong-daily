@@ -374,6 +374,7 @@ button { cursor: pointer; }
 .card-source a:hover { color: var(--red); text-decoration-color: var(--red); }
 .source-label { display: inline-block; margin-right: 5px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
 .source-sep { margin: 0 1px; color: var(--muted); }
+.source-plain { color: var(--muted); }
 .more-links { display: inline-block; margin-left: 7px; font-size: 10px; color: var(--muted); vertical-align: baseline; }
 .more-links summary { display: inline; cursor: pointer; list-style: none; color: var(--red); }
 .more-links summary::-webkit-details-marker { display: none; }
