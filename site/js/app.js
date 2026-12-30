@@ -211,23 +211,50 @@
 
     const source = $('.card-source', node);
     const srcText = item.source || '';
-    if (srcText || url) {
+    const allUrls = (item.urls && item.urls.length) ? item.urls : (url ? [url] : []);
+    const srcParts = srcText.split(/[；;]\s*/).map(s => s.trim()).filter(Boolean);
+    if (srcParts.length || allUrls.length) {
       const label = document.createElement('span');
       label.className = 'source-label';
       label.textContent = '来源';
       source.appendChild(label);
-      const a = document.createElement('a');
-      a.href = url || '#';
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.innerHTML = ctx.query ? highlight(srcText || '查看原文', ctx.query) : esc(srcText || '查看原文');
-      source.appendChild(a);
-      const count = (item.urls || []).length;
-      if (count > 1) {
-        const more = document.createElement('span');
-        more.className = 'more-links';
-        more.textContent = `· 共 ${count} 个来源链接`;
-        source.appendChild(more);
+      const link = (text, href, cls = '') => {
+        const a = document.createElement('a');
+        a.href = href || url || allUrls[0] || '#';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        if (cls) a.className = cls;
+        a.innerHTML = highlight(text, ctx.query || '');
+        return a;
+      };
+      if (srcParts.length) {
+        srcParts.forEach((part, i) => {
+          source.appendChild(link(part, allUrls[i]));
+          if (i < srcParts.length - 1) {
+            const sep = document.createElement('span');
+            sep.className = 'source-sep';
+            sep.textContent = '；';
+            source.appendChild(sep);
+          }
+        });
+      } else {
+        source.appendChild(link('查看原文', url));
+      }
+      const extra = allUrls.length - Math.max(srcParts.length, 1);
+      if (extra > 0) {
+        const wrap = document.createElement('details');
+        wrap.className = 'more-links';
+        const summary = document.createElement('summary');
+        summary.textContent = `另有 ${extra} 个来源链接`;
+        wrap.appendChild(summary);
+        const list = document.createElement('div');
+        list.className = 'more-link-list';
+        allUrls.slice(Math.max(srcParts.length, 1)).forEach((u, idx) => {
+          const text = (() => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return `链接 ${idx + 1}`; } })();
+          list.appendChild(link(`${text} ↗`, u, 'more-link'));
+        });
+        wrap.appendChild(list);
+        source.appendChild(wrap);
       }
     } else {
       source.hidden = true;

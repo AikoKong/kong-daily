@@ -368,12 +368,18 @@ button { cursor: pointer; }
 .tag { display: block; margin-bottom: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; color: var(--muted); }
 .card-me .tag { color: var(--green); }
 .card-why p, .card-me p { margin: 0; font-size: 12px; line-height: 1.72; color: var(--ink-soft); }
-.card-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 10.5px; line-height: 1.65; }
+.card-source { display: block; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 10.5px; line-height: 1.9; }
+.card-source > a, .card-source .source-sep { display: inline; }
 .card-source a { color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .card-source a:hover { color: var(--red); text-decoration-color: var(--red); }
-.source-label { font-weight: 700; letter-spacing: .08em; color: var(--muted); }
-.more-links { color: var(--muted); font-size: 10px; }
-.more-links a { color: var(--muted); }
+.source-label { display: inline-block; margin-right: 5px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+.source-sep { margin: 0 1px; color: var(--muted); }
+.more-links { display: inline-block; margin-left: 7px; font-size: 10px; color: var(--muted); vertical-align: baseline; }
+.more-links summary { display: inline; cursor: pointer; list-style: none; color: var(--red); }
+.more-links summary::-webkit-details-marker { display: none; }
+.more-links summary::before { content: "· "; color: var(--muted); }
+.more-link-list { margin-top: 5px; padding: 5px 8px; background: rgba(23, 33, 30, .03); border: 1px solid var(--line-soft); line-height: 1.8; }
+.more-links a.more-link { display: inline-block; margin-right: 9px; }
 
 /* ---------- Archive ---------- */
 .archive-list { display: flex; flex-direction: column; gap: 14px; }
