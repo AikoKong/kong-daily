@@ -6,7 +6,8 @@
   python3 scripts/sync_site.py --no-push  # 只生成，不 push（本地预览/测试）
 
 数据约定：
-  data/daily/YYYY-MM-DD.json  —— 一天一个文件，只追加不覆盖
+  data/website/YYYY-MM-DD.json —— 网站扩容主数据：每天 20+ 条，六大科技领域
+  data/daily/YYYY-MM-DD.json   —— 播客每日 3+3+3+2 数据（原任务保持不动，作为播客音频与补充内容挂到当天）
   ../../38461350820548866/孔少琪_播客反馈记录.md —— 每日反馈 Markdown
 """
 from __future__ import annotations
@@ -28,6 +29,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 BASE = Path(__file__).resolve().parent.parent
 DAILY_DIR = BASE / "data" / "daily"
+WEBSITE_DIR = BASE / "data" / "website"
 SITE_DATA = BASE / "site" / "data"
 DEFAULT_FEEDBACK = Path("/home/user/Doubao/chats/38461350820548866/孔少琪_播客反馈记录.md")
 DEFAULT_PASSCODE = Path("/home/user/Doubao/chats/38461350820548866/news_site_passcode.txt")
@@ -39,6 +41,15 @@ AUDIO_SALT = b"kong-daily-audio-salt-v1"
 AUDIO_BITRATE = "48k"
 TZ_SH = timezone(timedelta(hours=8))
 CATS = {"ai": "AI 科学技术", "china": "中国就业形势", "world": "国际就业形势", "local": "成都 / 宜宾本地玩乐"}
+SITE_CATS = {
+    "ai": "AI、大模型与 Agent",
+    "coding": "AI Coding、Codex、GitHub 与开源项目",
+    "companies": "国内外科技公司动态",
+    "tools": "数据分析、自动化与编程工具",
+    "industry": "互联网与产业趋势",
+    "research": "学术研究与前沿技术",
+}
+SITE_MIN_ITEMS = 20
 ITERATIONS = 210_000
 
 
@@ -47,7 +58,10 @@ def b64e(b: bytes) -> str:
 
 
 def load_days() -> list[dict]:
+    """读取播客任务每天生成的 3+3+3+2 原始数据（保持旧格式兼容）。"""
     days = []
+    if not DAILY_DIR.exists():
+        return days
     for p in sorted(DAILY_DIR.glob("*.json")):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
@@ -79,14 +93,108 @@ def load_days() -> list[dict]:
                     item["source"] = "原文"
                 if not item.get("summary"):
                     raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」缺少 summary")
+                if item.get("source_url") and item["source_url"] not in urls:
+                    urls.insert(0, item["source_url"])
         missing = set(CATS) - seen
         if missing:
-            print(f"[提醒] {d['date']} 缺少分类: {sorted(missing)}", file=sys.stderr)
+            print(f"[提醒] 播客数据 {d['date']} 缺少分类: {sorted(missing)}", file=sys.stderr)
         days.append(d)
-    if not days:
-        raise SystemExit(f"[错误] {DAILY_DIR} 下没有每日 JSON")
     days.sort(key=lambda x: x["date"], reverse=True)
     return days
+
+
+def load_site_days() -> dict[str, dict]:
+    """读取网站扩容主数据（data/website/YYYY-MM-DD.json），每天必须至少 20 条。"""
+    days: dict[str, dict] = {}
+    if not WEBSITE_DIR.exists():
+        return days
+    for p in sorted(WEBSITE_DIR.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as e:
+            raise SystemExit(f"[错误] {p.name} 不是合法 JSON: {e}")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d.get("date", "")):
+            raise SystemExit(f"[错误] {p.name} 缺少合法 date")
+        if d["date"] != p.stem:
+            raise SystemExit(f"[错误] {p.name} 的 date={d['date']} 与文件名不一致")
+        for key in ("weekday", "issue", "categories"):
+            if key not in d:
+                raise SystemExit(f"[错误] {p.name} 缺少字段 {key}")
+        if not isinstance(d.get("issue"), int) or d["issue"] < 1:
+            raise SystemExit(f"[错误] {p.name} 的 issue 必须是正整数")
+        total = 0
+        primary_seen = set()
+        title_seen = set()
+        for cat in d["categories"]:
+            k = cat.get("key")
+            if k not in SITE_CATS:
+                raise SystemExit(f"[错误] {d['date']} / 网站数据出现未知分类 {k!r}")
+            cat["name"] = SITE_CATS[k]
+            for item in cat.get("items", []):
+                title = (item.get("title") or "").strip()
+                urls = [u for u in (item.get("urls") or []) if isinstance(u, str) and u.startswith("http")]
+                if not title:
+                    raise SystemExit(f"[错误] {d['date']} / {k} 有资讯缺少 title")
+                if not item.get("source_url") and urls:
+                    item["source_url"] = urls[0]
+                if not (item.get("source_url") or "").startswith("http"):
+                    raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」缺少原文链接")
+                if item["source_url"] not in urls:
+                    urls.insert(0, item["source_url"])
+                item["urls"] = urls
+                if item.get("official_url") and not str(item["official_url"]).startswith("http"):
+                    raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」official_url 不是 http 链接")
+                for field in ("published_at", "source", "summary", "highlight", "why"):
+                    if not (item.get(field) or "").strip():
+                        raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」缺少 {field}")
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(item["published_at"])):
+                    raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」published_at 必须是 YYYY-MM-DD")
+                key_url = item["source_url"].split("#")[0].rstrip("/")
+                key_title = re.sub(r"\s+", "", title).lower()
+                if key_url in primary_seen:
+                    raise SystemExit(f"[错误] {d['date']} 出现重复原文链接：{item['source_url']}")
+                if key_title in title_seen:
+                    raise SystemExit(f"[错误] {d['date']} 出现重复标题：{title[:28]}")
+                primary_seen.add(key_url)
+                title_seen.add(key_title)
+                total += 1
+        if total < SITE_MIN_ITEMS:
+            raise SystemExit(f"[错误] {d['date']} 网站资讯只有 {total} 条，少于每天至少 {SITE_MIN_ITEMS} 条的要求")
+        order = {k: i for i, k in enumerate(SITE_CATS)}
+        d["categories"] = [c for c in sorted(d["categories"], key=lambda c: order.get(c["key"], 99)) if c.get("items")]
+        d["format"] = "site-v1"
+        days[d["date"]] = d
+    return days
+
+
+def build_days() -> list[dict]:
+    """网站主数据优先；同一天的播客 3+3+3+2 原样挂到 podcast 字段；旧日期继续兼容。"""
+    podcast = {d["date"]: d for d in load_days()}
+    site = load_site_days()
+    merged = []
+    for date in sorted(set(podcast) | set(site), reverse=True):
+        p = podcast.get(date)
+        s = site.get(date)
+        if s:
+            day = dict(s)
+            if p:
+                day["podcast"] = {
+                    "issue": p.get("issue"),
+                    "title": p.get("title", ""),
+                    "duration": p.get("duration", ""),
+                    "categories": p.get("categories", []),
+                }
+                if p.get("duration"):
+                    day["duration"] = p["duration"]
+            merged.append(day)
+        elif p:
+            day = dict(p)
+            day["format"] = "legacy-v1"
+            day["legacy"] = True
+            merged.append(day)
+    if not merged:
+        raise SystemExit(f"[错误] {DAILY_DIR} 和 {WEBSITE_DIR} 下都没有每日 JSON")
+    return merged
 
 
 def load_feedback(path: Path) -> list[dict]:
@@ -216,9 +324,17 @@ def check_links(days: list[dict]) -> None:
     urls = []
     seen = set()
     for d in days:
-        for cat in d.get("categories", []):
+        groups = list(d.get("categories", []))
+        if d.get("podcast"):
+            groups += list(d["podcast"].get("categories", []))
+        for cat in groups:
             for item in cat.get("items", []):
-                for u in (item.get("urls") or []):
+                candidates = list(item.get("urls") or [])
+                if item.get("source_url"):
+                    candidates.append(item["source_url"])
+                if item.get("official_url"):
+                    candidates.append(item["official_url"])
+                for u in candidates:
                     if u and u not in seen:
                         seen.add(u)
                         urls.append((d["date"], item.get("title", ""), u))
@@ -285,7 +401,7 @@ def git_sync(no_push: bool) -> None:
     if diff.returncode == 0:
         print("暂存区无变化，跳过提交。")
         return
-    latest = max((p.stem for p in DAILY_DIR.glob("*.json")), default="")
+    latest = max([p.stem for p in DAILY_DIR.glob("*.json")] + [p.stem for p in WEBSITE_DIR.glob("*.json")], default="")
     msg = f"chore(data): 更新每日资讯 {latest}"
     run(["git", "commit", "-m", msg])
     if no_push:
@@ -318,7 +434,7 @@ def main() -> None:
     if len(passcode) < 6:
         raise SystemExit("[错误] 访问码太短，至少 6 位")
 
-    days = load_days()
+    days = build_days()
     if not args.skip_link_check:
         check_links(days)
     feedback = load_feedback(Path(args.feedback))
@@ -335,7 +451,7 @@ def main() -> None:
         "site": {
             "title": "少琪 · 日知",
             "owner": "孔少琪",
-            "tagline": "每天 9 条新闻 + 2 条本地玩乐",
+            "tagline": "每天 20+ 条高质量资讯 · 播客负责精选，网站负责全面",
         },
         "days": days,
         "feedback": feedback,

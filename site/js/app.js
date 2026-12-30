@@ -4,15 +4,28 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const CAT_ORDER = ['ai', 'china', 'world', 'local'];
+  const CAT_ORDER = ['ai', 'coding', 'companies', 'tools', 'industry', 'research', 'china', 'world', 'local'];
   const CAT_NAME = {
-    ai: 'AI 科学技术',
+    ai: 'AI、大模型与 Agent',
+    coding: 'AI Coding、Codex、GitHub 与开源项目',
+    companies: '国内外科技公司动态',
+    tools: '数据分析、自动化与编程工具',
+    industry: '互联网与产业趋势',
+    research: '学术研究与前沿技术',
     china: '中国就业形势',
     world: '国际就业形势',
     local: '成都 / 宜宾本地玩乐'
   };
-  const CAT_BADGE = { ai: 'AI 科学技术', china: '中国就业', world: '国际就业', local: '本地玩乐' };
-  const CAT_SHORT = { ai: 'AI', china: '中国就业', world: '国际就业', local: '本地玩乐' };
+  const CAT_BADGE = {
+    ai: 'AI · Agent', coding: 'AI Coding · 开源', companies: '科技公司',
+    tools: '数据工具', industry: '产业趋势', research: '前沿研究',
+    china: '中国就业', world: '国际就业', local: '本地玩乐'
+  };
+  const CAT_SHORT = {
+    ai: 'AI 大模型', coding: 'AI Coding', companies: '科技公司',
+    tools: '数据工具', industry: '产业趋势', research: '前沿研究',
+    china: '中国就业', world: '国际就业', local: '本地玩乐'
+  };
   const KEY_STORAGE = 'kong_news_code_v1';
 
   const state = {
@@ -86,6 +99,12 @@
     ['四川', ['sc.gov', 'scnews', 'sctv']], ['广播电视台', ['cditv']],
     ['教育厅', ['edu.']], ['招聘', ['hotjob', 'rczp', '91kaoxin']], ['校招', ['hotjob']],
     ['铁路', ['railway', 'rczp']], ['Kimi', ['kimi']], ['OpenAI Developers', ['x.com']], ['OpenAI', ['openai']],
+    ['上海证券报', ['cnstock']], ['中国证券网', ['cnstock']], ['财新', ['caixin']],
+    ['新京报', ['bjnews']], ['证券时报', ['stcn']], ['经济观察', ['eeo']],
+    ['中国人大网', ['npc.gov.cn']], ['人大网', ['npc.gov.cn']], ['新华网', ['xinhuanet']], ['新华社', ['xinhuanet']],
+    ['Hugging Face', ['huggingface']], ['GitHub', ['github']], ['PyPI', ['pypi']],
+    ['arXiv', ['arxiv']], ['AWS', ['aws.amazon']], ['OpenCode', ['opencode']], ['Bleed', ['bleed']],
+    ['DeepSeek', ['deepseek']], ['Gitea', ['gitea']], ['The Decoder', ['the-decoder']],
     ['Anthropic', ['anthropic', 'claude']], ['Claude', ['claude', 'anthropic']],
     ['Layoffs', ['layoffs']], ['Endava', ['endava']], ['Hapoalim', ['hapoalim']],
     ['Globes', ['globes']], ['Infobae', ['infobae']], ['Fortune', ['fortune']],
@@ -240,7 +259,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'date-item' + (day.date === state.selectedDate && state.view === 'today' ? ' active' : '');
-      b.innerHTML = `<span class="date-num">${esc(fmtDateShort(day.date))}</span><span class="date-meta">${esc(weekdayShort(day.weekday))} · 第 ${esc(day.issue)} 期</span>`;
+      b.innerHTML = `<span class="date-num">${esc(fmtDateShort(day.date))}</span><span class="date-meta">${esc(weekdayShort(day.weekday))} · 第 ${esc(day.issue)} 期 · ${dayItems(day).length} 条</span>`;
       b.addEventListener('click', () => {
         state.selectedDate = day.date;
         state.category = 'all';
@@ -263,7 +282,12 @@
     badge.textContent = ctx.badge || CAT_BADGE[cat] || cat;
     badge.title = CAT_NAME[cat] || '';
     const dateEl = $('.card-date', node);
-    const dateText = item.published_at ? `${fmtDate(item.published_at)} 发布` : '';
+    let dateText = '';
+    if (item.published_at && item.event_at && item.event_at !== item.published_at) {
+      dateText = `事件 ${fmtDate(item.event_at)} · 报道 ${fmtDate(item.published_at)}`;
+    } else if (item.published_at) {
+      dateText = `${fmtDate(item.published_at)} 发布`;
+    }
     dateEl.textContent = dateText + (ctx.day ? ` · 第 ${ctx.day.issue} 期` : '');
     if (!dateText && ctx.day) dateEl.textContent = `${fmtDate(ctx.day.date)} · 第 ${ctx.day.issue} 期`;
 
@@ -295,6 +319,11 @@
       expandBtn.hidden = true;
     }
 
+    const hlBox = $('.card-highlight', node);
+    if (item.highlight) {
+      $('p', hlBox).innerHTML = ctx.query ? highlight(item.highlight, ctx.query) : esc(item.highlight);
+    } else hlBox.hidden = true;
+
     const whyBox = $('.card-why', node);
     if (item.why) {
       $('p', whyBox).innerHTML = ctx.query ? highlight(item.why, ctx.query) : esc(item.why);
@@ -304,6 +333,22 @@
     if (item.me) {
       $('p', meBox).innerHTML = ctx.query ? highlight(item.me, ctx.query) : esc(item.me);
     } else meBox.hidden = true;
+
+    const offBox = $('.card-official', node);
+    if (item.official_url) {
+      const label = document.createElement('span');
+      label.className = 'source-label';
+      label.textContent = '官方 / 项目';
+      offBox.appendChild(label);
+      const a = document.createElement('a');
+      a.href = item.official_url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.className = 'official-link';
+      a.innerHTML = `${highlight(item.official_label || '官方链接', ctx.query || '')} ↗`;
+      offBox.appendChild(a);
+      offBox.hidden = false;
+    } else offBox.hidden = true;
 
     const source = $('.card-source', node);
     const srcText = item.source || '';
@@ -368,34 +413,89 @@
     const { all, news, local } = dayStats(day);
     const realToday = day.date === todayISO();
     const isLatest = day.date === latestDay().date;
+    const isSite = day.format === 'site-v1';
+    const catsCount = (day.categories || []).filter(c => c.items && c.items.length).length;
     const label = realToday ? '今日' : (isLatest ? '最新一期' : '历史存档');
     $('#hero-eyebrow').textContent = `${label} · 第 ${day.issue} 期`;
     $('#hero-weekday').textContent = day.weekday || '';
     $('#hero-date').textContent = fmtDate(day.date);
-    $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。筛选标准就三个：最新、权威、跟你有用。`;
-    $('#hero-stats').innerHTML = `
-      <div class="stat"><b>${news}</b><span>条新闻</span></div>
-      <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>
-      <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
-      <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
-    const hl = $('#hero-highlights');
-    hl.innerHTML = '<div class="hl-label">本期重点</div>';
-    const top = [];
-    for (const cat of ['ai', 'china', 'world']) {
-      const c = (day.categories || []).find(x => x.key === cat);
-      if (c && c.items && c.items.length) top.push({ ...c.items[0], cat });
+    if (isSite) {
+      const podNote = day.podcast ? `本期播客 3+3+3+2 已同步，音频在资讯标题右侧，播客独有内容在页面底部。` : '';
+      $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，覆盖 ${catsCount} 个领域。播客负责精选，网站负责全面；${podNote}`;
+      $('#hero-stats').innerHTML = `
+        <div class="stat"><b>${all.length}</b><span>条资讯</span></div>
+        <div class="stat"><b>${catsCount}</b><span>个领域</span></div>
+        <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
+        <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
+    } else {
+      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 20+ 条。`;
+      $('#hero-stats').innerHTML = `
+        <div class="stat"><b>${news}</b><span>条新闻</span></div>
+        <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>
+        <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
+        <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
     }
-    top.forEach((it, idx) => {
+
+    const hl = $('#hero-highlights');
+    hl.innerHTML = '<div class="hl-label">今日重点</div>';
+    const picked = [];
+    const used = new Set();
+    const add = it => {
+      const key = it.source_url || it.title;
+      if (!it || used.has(key)) return;
+      used.add(key);
+      picked.push(it);
+    };
+    all.filter(i => i.is_top).forEach(add);
+    if (isSite) {
+      for (const key of ['ai', 'companies', 'research', 'coding', 'tools', 'industry']) {
+        const c = (day.categories || []).find(x => x.key === key);
+        if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
+        if (picked.length >= 3) break;
+      }
+    } else {
+      for (const key of ['ai', 'china', 'world']) {
+        const c = (day.categories || []).find(x => x.key === key);
+        if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
+      }
+    }
+    picked.slice(0, 3).forEach((it, idx) => {
       const a = document.createElement('a');
       a.className = 'hl-item';
       a.href = it.source_url || (it.urls && it.urls[0]) || '#';
       a.target = '_blank';
       a.rel = 'noopener';
-      a.innerHTML = `<div class="hl-top"><span class="hl-cat">${esc(CAT_BADGE[it.cat])}</span><span class="hl-rank">0${idx + 1}</span></div><div class="hl-title">${esc(it.title)}</div>`;
+      a.innerHTML = `<div class="hl-top"><span class="hl-cat">${esc(CAT_BADGE[it.cat] || it.catName || '')}</span><span class="hl-rank">0${idx + 1}</span></div><div class="hl-title">${esc(it.title)}</div>`;
       hl.appendChild(a);
     });
     $('#feed-title').textContent = realToday ? '今日全部资讯' : (isLatest ? '最新一期全部资讯' : `${fmtDate(day.date)} 全部资讯`);
     $('#feed-date-note').textContent = `${fmtDate(day.date)} · 共 ${all.length} 条`;
+  }
+
+  function renderTimeline(day) {
+    const sec = $('#timeline-section');
+    const wrap = $('#timeline');
+    const items = dayItems(day)
+      .filter(i => i.published_at)
+      .slice()
+      .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)));
+    if (!items.length) {
+      sec.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    sec.hidden = false;
+    wrap.innerHTML = '';
+    items.slice(0, 12).forEach(item => {
+      const url = item.source_url || (item.urls && item.urls[0]) || '#';
+      const a = document.createElement('a');
+      a.className = 'timeline-item';
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.innerHTML = `<span class="tl-date">${esc(fmtDateShort(item.published_at))}</span><span class="tl-dot cat-${esc(item.cat)}"></span><span class="tl-body"><span class="tl-cat">${esc(CAT_BADGE[item.cat] || item.catName || '')}</span><span class="tl-title">${esc(item.title)}</span></span>`;
+      wrap.appendChild(a);
+    });
   }
 
   function renderFilters(day) {
@@ -403,8 +503,9 @@
     row.innerHTML = '';
     const { all } = dayStats(day);
     const counts = { all: all.length };
-    for (const c of day.categories || []) counts[c.key] = c.items.length;
-    const entries = [['all', '全部'], ...CAT_ORDER.filter(k => counts[k] !== undefined).map(k => [k, CAT_SHORT[k]])];
+    const cats = (day.categories || []).filter(c => c.items && c.items.length);
+    for (const c of cats) counts[c.key] = c.items.length;
+    const entries = [['all', '全部'], ...cats.map(c => [c.key, CAT_SHORT[c.key] || CAT_NAME[c.key] || c.name || c.key])];
     for (const [key, label] of entries) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -630,12 +731,54 @@
     updateTime();
   }
 
+  function renderPodcastExtras(day) {
+    const box = $('#podcast-picks');
+    const pod = day.podcast;
+    if (!pod || !pod.categories || !pod.categories.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const mainItems = dayItems(day);
+    const mainUrls = new Set(mainItems.map(i => i.source_url).filter(Boolean));
+    const norm = t => String(t || '').replace(/\s+/g, '').toLowerCase();
+    const mainTitles = new Set(mainItems.map(i => norm(i.title)));
+    const extras = [];
+    let total = 0;
+    for (const cat of pod.categories) {
+      for (const item of cat.items || []) {
+        total++;
+        if (mainUrls.has(item.source_url) || mainTitles.has(norm(item.title))) continue;
+        extras.push({ ...item, cat: cat.key, catName: CAT_NAME[cat.key] || cat.name || cat.key });
+      }
+    }
+    if (!extras.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = `<summary><span class="pp-kicker">播客精选 · 3+3+3+2</span><span class="pp-title">本期播客共 ${total} 条，其中 ${total - extras.length} 条已并入上方资讯，另有 ${extras.length} 条播客独有内容</span><span class="pp-hint">展开</span></summary><div class="pp-list"></div>`;
+    const list = $('.pp-list', box);
+    extras.forEach(item => {
+      const a = document.createElement('a');
+      a.className = 'pp-item';
+      a.href = item.source_url || (item.urls && item.urls[0]) || '#';
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.innerHTML = `<span class="pp-cat">${esc(CAT_BADGE[item.cat] || item.catName)}</span><span class="pp-item-title">${esc(item.title)}</span><span class="pp-arrow">↗</span>`;
+      list.appendChild(a);
+    });
+  }
+
   function renderToday() {
     const day = selectedDay();
     if (!day) return;
     renderHero(day);
+    renderTimeline(day);
     renderFilters(day);
     renderFeed(day);
+    renderPodcastExtras(day);
     renderAudio(day);
     renderSidebar();
   }
@@ -648,15 +791,32 @@
     list.innerHTML = '';
     days.forEach(day => {
       const { all, news, local } = dayStats(day);
+      const isSite = day.format === 'site-v1';
+      const catsCount = (day.categories || []).filter(c => c.items && c.items.length).length;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'archive-card';
-      const top = ['ai', 'china', 'world'].map(k => (day.categories.find(c => c.key === k) || { items: [] }).items[0]).filter(Boolean);
+      let top = [];
+      if (isSite) {
+        top = all.filter(i => i.is_top).slice(0, 3);
+        if (top.length < 3) {
+          for (const key of ['ai', 'companies', 'research', 'coding', 'tools', 'industry']) {
+            const c = (day.categories || []).find(x => x.key === key);
+            if (c && c.items && c.items.length) top.push({ ...c.items[0], cat: key });
+            if (top.length >= 3) break;
+          }
+        }
+      } else {
+        top = ['ai', 'china', 'world'].map(k => (day.categories.find(c => c.key === k) || { items: [] }).items[0]).filter(Boolean);
+      }
+      const badge = isSite
+        ? `第 ${esc(day.issue)} 期 · ${all.length} 条资讯 · ${catsCount} 个领域${day.podcast ? ' · 含播客 3+3+3+2' : ''}`
+        : `第 ${esc(day.issue)} 期 · ${news} 条新闻 + ${local} 条玩乐（扩容前存档）`;
       btn.innerHTML = `
         <div>
           <div class="archive-date">${esc(fmtDate(day.date))}</div>
-          <div class="archive-weekday">${esc(day.weekday || '')} · ${esc(day.duration || '')}</div>
-          <span class="archive-badge">第 ${esc(day.issue)} 期 · ${news} 条新闻 + ${local} 条玩乐</span>
+          <div class="archive-weekday">${esc(day.weekday || '')}${day.duration ? ` · ${esc(day.duration)}` : ''}</div>
+          <span class="archive-badge">${badge}</span>
         </div>
         <div class="archive-titles">
           ${top.map((it, i) => `<span>${String(i + 1).padStart(2, '0')}</span><a href="${esc(it.source_url || (it.urls && it.urls[0]) || '#')}" target="_blank" rel="noopener">${esc(it.title)}</a>`).join('')}
@@ -747,15 +907,19 @@
       for (const item of dayItems(day)) {
         const title = (item.title || '').toLowerCase();
         const summary = (item.summary || '').toLowerCase();
+        const highlightText = (item.highlight || '').toLowerCase();
         const why = (item.why || '').toLowerCase();
         const me = (item.me || '').toLowerCase();
         const source = (item.source || '').toLowerCase();
-        const hay = [title, summary, why, me, source, CAT_NAME[item.cat], day.date].join(' ');
+        const official = (item.official_label || '').toLowerCase();
+        const hay = [title, summary, highlightText, why, me, source, official, CAT_NAME[item.cat], day.date].join(' ');
         if (!terms.every(t => hay.includes(t))) continue;
         let score = 0;
         for (const t of terms) {
           if (title.includes(t)) score += 6;
+          if (highlightText.includes(t)) score += 3;
           if (summary.includes(t)) score += 2;
+          if (why.includes(t)) score += 2;
           if (me.includes(t)) score += 2;
           if (source.includes(t)) score += 1;
         }
