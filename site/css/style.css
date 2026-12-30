@@ -22,6 +22,7 @@
   --tools: #2f6f5e;
   --industry: #4b5d67;
   --research: #8c3f36;
+  --hacks: #7d5a2e;
   --shadow: 0 12px 32px rgba(29, 36, 30, .07);
   --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -365,7 +366,7 @@ button { cursor: pointer; }
 .cat-head .cat-count { color: var(--muted); font-size: 11px; }
 .cat-head .cat-line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
 .cat-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 4px; }
-.cat-ai { background: var(--ai); } .cat-china { background: var(--china); } .cat-world { background: var(--world); } .cat-local { background: var(--local); }
+.cat-ai { background: var(--ai); } .cat-china { background: var(--china); } .cat-world { background: var(--world); } .cat-hacks { background: var(--hacks); } .cat-local { background: var(--local); }
 .cat-coding { background: var(--coding); } .cat-companies { background: var(--companies); } .cat-tools { background: var(--tools); } .cat-industry { background: var(--industry); } .cat-research { background: var(--research); }
 
 #feed { display: block; }
@@ -392,6 +393,7 @@ button { cursor: pointer; }
 .news-card[data-cat="research"] { --card-accent: var(--research); }
 .news-card[data-cat="china"] { --card-accent: var(--china); }
 .news-card[data-cat="world"] { --card-accent: var(--world); }
+.news-card[data-cat="hacks"] { --card-accent: var(--hacks); }
 .news-card[data-cat="local"] { --card-accent: var(--local); }
 .news-card[data-cat="coding"] { --card-accent: var(--coding); }
 .news-card[data-cat="companies"] { --card-accent: var(--companies); }

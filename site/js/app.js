@@ -4,21 +4,22 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const CAT_ORDER = ['ai', 'research', 'china', 'world', 'coding', 'companies', 'tools', 'industry', 'local'];
+  const CAT_ORDER = ['ai', 'research', 'china', 'world', 'hacks', 'coding', 'companies', 'tools', 'industry', 'local'];
   const CAT_NAME = {
     ai: 'AI与科学技术',
     research: '学术研究与科研、前沿技术',
     china: '中国就业形势',
     world: '海外就业形势',
+    hacks: '斜道工具',
     coding: 'AI Coding、开源', companies: '科技公司动态', tools: '数据工具',
     industry: '产业趋势', local: '成都 / 宜宾本地玩乐'
   };
   const CAT_BADGE = {
-    ai: 'AI与科技', research: '学术科研', china: '中国就业', world: '海外就业',
+    ai: 'AI与科技', research: '学术科研', china: '中国就业', world: '海外就业', hacks: '斜道工具',
     coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
   };
   const CAT_SHORT = {
-    ai: 'AI与科学技术', research: '学术研究与科研、前沿技术', china: '中国就业形势', world: '海外就业形势',
+    ai: 'AI与科学技术', research: '学术研究与科研、前沿技术', china: '中国就业形势', world: '海外就业形势', hacks: '斜道工具',
     coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
   };
   const TRACK_LABEL = { transport: '交通运输与物流', general: '综合前沿' };
@@ -300,7 +301,9 @@
     }
     const dateEl = $('.card-date', node);
     let dateText = '';
-    if (item.published_at && item.event_at && item.event_at !== item.published_at) {
+    if (cat === 'hacks' && item.published_at) {
+      dateText = `收录 ${fmtDate(item.published_at)}`;
+    } else if (item.published_at && item.event_at && item.event_at !== item.published_at) {
       dateText = `事件 ${fmtDate(item.event_at)} · 报道 ${fmtDate(item.published_at)}`;
     } else if (item.published_at) {
       dateText = `报道 ${fmtDate(item.published_at)}`;
@@ -444,14 +447,15 @@
     $('#hero-date').textContent = fmtDate(day.date);
     if (isSite) {
       const podNote = day.podcast ? '本期播客 3+3+3+2 已同步，音频就在「今日全部资讯」标题旁，播客独有内容在页面底部。' : '';
-      $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，分 4 个栏目：AI与科学技术、学术研究与科研、中国就业形势、海外就业形势各 10 条。播客负责精选，网站负责全面；${podNote}`;
+      const catParts = (day.categories || []).filter(c => c.items && c.items.length).map(c => `${CAT_NAME[c.key] || c.name || c.key} ${c.items.length} 条`);
+      $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，分 ${catsCount} 个栏目：${catParts.join('、')}。播客负责精选，网站负责全面；${podNote}`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${all.length}</b><span>条资讯</span></div>
         <div class="stat"><b>${catsCount}</b><span>个栏目</span></div>
         <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
         <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
     } else {
-      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 40 条资讯。`;
+      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 45 条资讯。`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${news}</b><span>条新闻</span></div>
         <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>
@@ -471,10 +475,10 @@
     };
     all.filter(i => i.is_top).forEach(add);
     if (isSite) {
-      for (const key of ['ai', 'research', 'china', 'world']) {
+      for (const key of ['ai', 'research', 'china', 'world', 'hacks']) {
         const c = (day.categories || []).find(x => x.key === key);
         if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
-        if (picked.length >= 4) break;
+        if (picked.length >= 5) break;
       }
     } else {
       for (const key of ['ai', 'china', 'world']) {
@@ -482,7 +486,7 @@
         if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
       }
     }
-    picked.slice(0, isSite ? 4 : 3).forEach((it, idx) => {
+    picked.slice(0, isSite ? 5 : 3).forEach((it, idx) => {
       const a = document.createElement('a');
       a.className = 'hl-item';
       a.href = it.source_url || (it.urls && it.urls[0]) || '#';

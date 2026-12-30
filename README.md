@@ -5,7 +5,7 @@
 ## 页面功能
 
 - 首页默认显示最新一期：当天日期、资讯总量、今日重点、最新资讯时间线、全部资讯
-- 每天 40 条高质量资讯，固定四个栏目各 10 条：AI与科学技术、学术研究与科研/前沿技术（交通运输与物流 5 条 + 综合前沿 5 条）、中国就业形势、海外就业形势
+- 每天 45 条高质量资讯，固定五个栏目：AI与科学技术 10 条、学术研究与科研/前沿技术 10 条（交通运输与物流 5 条 + 综合前沿 5 条）、中国就业形势 10 条、海外就业形势 10 条、斜道工具 5 条（找实习/搞科研的提效工具，来自 B站、GitHub、微博、贴吧等社区）
 - 每条资讯包含标题、发布时间（和事件时间区分）、来源、原文链接、摘要、核心看点、为什么值得关注、官方/项目链接（有则显示）、对少琪有什么用
 - 按日期查看历史归档，一天一期，不覆盖
 - 关键词搜索全部历史资讯与反馈
@@ -26,7 +26,7 @@
 本地数据（已 gitignore，不提交明文）：
 
 ```text
-data/website/YYYY-MM-DD.json   # 网站主数据：四个栏目各 10 条，共 40 条；research 条目带 track=transport/general
+data/website/YYYY-MM-DD.json   # 网站主数据：四栏各 10 条 + 斜道工具 5 条，共 45 条；research 带 track=transport/general，hacks 必须有 official_url
 data/daily/YYYY-MM-DD.json     # 播客原数据：3+3+3+2，只读引用，不改
 ```
 
@@ -36,8 +36,8 @@ data/daily/YYYY-MM-DD.json     # 播客原数据：3+3+3+2，只读引用，不�
 python3 scripts/sync_site.py
 ```
 
-脚本会：读取网站主数据（同一天没有网站数据时兼容旧播客数据）→ 校验四栏各至少 10 条、总数至少 40 条、research 5+5 与字段完整 → **校验全部原文/官方链接（遇到 404/死链直接中止发布）** → 读取反馈 Markdown → 查找当天 `AI与就业早间播客_YYYY-MM-DD.wav` 并压成 48k AAC、加密写入 `site/data/audio/YYYY-MM-DD.enc` → 把当天播客 3+3+3+2 挂到 `podcast` 字段 → 加密生成 `site/data/meta.json` → commit/push → GitHub Actions 自动部署 Pages。
+脚本会：读取网站主数据（同一天没有网站数据时兼容旧播客数据）→ 校验四栏各至少 10 条、斜道工具至少 5 条、总数至少 45 条、research 5+5、hacks 必须有官方/GitHub 链接与字段完整 → **校验全部原文/官方链接（遇到 404/死链直接中止发布）** → 读取反馈 Markdown → 查找当天 `AI与就业早间播客_YYYY-MM-DD.wav` 并压成 48k AAC、加密写入 `site/data/audio/YYYY-MM-DD.enc` → 把当天播客 3+3+3+2 挂到 `podcast` 字段 → 加密生成 `site/data/meta.json` → commit/push → GitHub Actions 自动部署 Pages。
 
-- 05:00 网站扩容任务写 `data/website/YYYY-MM-DD.json` 并运行同步脚本，只负责网站的四栏 40 条资讯
+- 05:00 网站扩容任务写 `data/website/YYYY-MM-DD.json` 并运行同步脚本，只负责网站的四栏 40 条 + 斜道工具 5 条，共 45 条资讯
 - 04:30 播客任务逻辑不变，写 `data/daily/YYYY-MM-DD.json` 后运行同一同步脚本；如果网站主数据已存在就以网站为主，播客挂到同一天的 `podcast` 和音频里
 - 21:00 反馈归档任务更新反馈 Markdown 后运行同步脚本

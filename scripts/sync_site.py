@@ -6,7 +6,7 @@
   python3 scripts/sync_site.py --no-push  # 只生成，不 push（本地预览/测试）
 
 数据约定：
-  data/website/YYYY-MM-DD.json —— 网站扩容主数据：每天 20+ 条，六大科技领域
+  data/website/YYYY-MM-DD.json —— 网站主数据：每天 45 条，五大栏目（含斜道工具）
   data/daily/YYYY-MM-DD.json   —— 播客每日 3+3+3+2 数据（原任务保持不动，作为播客音频与补充内容挂到当天）
   ../../38461350820548866/孔少琪_播客反馈记录.md —— 每日反馈 Markdown
 """
@@ -46,9 +46,10 @@ SITE_CATS = {
     "research": "学术研究与科研、前沿技术",
     "china": "中国就业形势",
     "world": "海外就业形势",
+    "hacks": "斜道工具",
 }
-SITE_MIN_ITEMS = 40
-SITE_MIN_PER_CAT = 10
+SITE_MIN_ITEMS = 45
+SITE_MIN_PER_CAT = {"ai": 10, "research": 10, "china": 10, "world": 10, "hacks": 5}
 ITERATIONS = 210_000
 
 
@@ -103,7 +104,7 @@ def load_days() -> list[dict]:
 
 
 def load_site_days() -> dict[str, dict]:
-    """读取网站扩容主数据（data/website/YYYY-MM-DD.json）：固定四类、每类至少 10 条、总计至少 40 条。"""
+    """读取网站主数据（data/website/YYYY-MM-DD.json）：固定五类（含斜道工具），AI/科研/中国就业/海外就业各至少 10 条、斜道工具至少 5 条、总计至少 45 条。"""
     days: dict[str, dict] = {}
     if not WEBSITE_DIR.exists():
         return days
@@ -155,6 +156,8 @@ def load_site_days() -> dict[str, dict]:
                 item["urls"] = urls
                 if item.get("official_url") and not str(item["official_url"]).startswith("http"):
                     raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」official_url 不是 http 链接")
+                if k == "hacks" and not (item.get("official_url") or "").startswith("http"):
+                    raise SystemExit(f"[错误] {d['date']} / hacks「{title[:24]}」必须提供官方/GitHub 项目链接 official_url")
                 for field in ("published_at", "source", "summary", "highlight", "why"):
                     if not (item.get(field) or "").strip():
                         raise SystemExit(f"[错误] {d['date']} / {k}「{title[:24]}」缺少 {field}")
@@ -172,9 +175,10 @@ def load_site_days() -> dict[str, dict]:
         missing_cats = [k for k in SITE_CATS if k not in cat_seen]
         if missing_cats:
             raise SystemExit(f"[错误] {d['date']} 缺少分类: {missing_cats}")
-        short_cats = {k: n for k, n in cat_counts.items() if n < SITE_MIN_PER_CAT}
+        short_cats = {k: n for k, n in cat_counts.items() if n < SITE_MIN_PER_CAT[k]}
         if short_cats:
-            raise SystemExit(f"[错误] {d['date']} 每类至少 {SITE_MIN_PER_CAT} 条，当前不足: {short_cats}")
+            req = "、".join(f"{k}≥{v}" for k, v in SITE_MIN_PER_CAT.items())
+            raise SystemExit(f"[错误] {d['date']} 各分类最低条数要求（{req}），当前不足: {short_cats}")
         if research_tracks["transport"] < 5 or research_tracks["general"] < 5:
             raise SystemExit(f"[错误] {d['date']} research 必须交通运输与物流（transport）和综合前沿（general）各至少 5 条，当前: {research_tracks}")
         if total < SITE_MIN_ITEMS:
@@ -470,7 +474,7 @@ def main() -> None:
         "site": {
             "title": "少琪 · 日知",
             "owner": "孔少琪",
-            "tagline": "每天 40 条高质量资讯 · 学术科研兼顾交通物流与综合前沿 · 播客负责精选，网站负责全面",
+            "tagline": "每天 45 条高质量资讯 · 学术科研兼顾交通物流与综合前沿 · 新增斜道工具 · 播客负责精选，网站负责全面",
         },
         "days": days,
         "feedback": feedback,
