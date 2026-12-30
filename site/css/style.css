@@ -314,6 +314,26 @@ button { cursor: pointer; }
 .section-kicker { margin-bottom: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .18em; color: var(--red); }
 .section-title { margin: 0; font-family: var(--serif); font-size: 27px; line-height: 1.25; letter-spacing: .02em; }
 .section-note { color: var(--muted); font-size: 11.5px; text-align: right; }
+.today-head { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(300px, 470px) auto; align-items: center; gap: 16px; }
+.audio-slot { width: 100%; min-width: 0; justify-self: center; }
+.audio-player { display: flex; align-items: center; gap: 11px; padding: 9px 13px 9px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); box-shadow: 0 2px 0 rgba(23, 33, 30, .02); }
+.audio-play { flex: 0 0 34px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--ink); color: #fbf7ee; display: grid; place-items: center; padding: 0; transition: background .16s, transform .16s; }
+.audio-play:hover { background: var(--red); transform: scale(1.04); }
+.audio-play svg { width: 15px; height: 15px; fill: currentColor; }
+.audio-play .ico-pause { display: none; }
+.audio-player.playing .ico-play { display: none; }
+.audio-player.playing .ico-pause { display: block; }
+.audio-player.loading .audio-play { opacity: .55; pointer-events: none; }
+.audio-body { flex: 1; min-width: 0; }
+.audio-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.audio-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--ink-soft); white-space: nowrap; }
+.audio-duration { font-family: var(--mono); font-size: 10px; color: var(--muted); white-space: nowrap; }
+.audio-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--red) 0%, var(--red) var(--p, 0%), var(--line) var(--p, 0%), var(--line) 100%); outline: none; cursor: pointer; }
+.audio-range::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--red); cursor: pointer; }
+.audio-range::-moz-range-thumb { width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--red); cursor: pointer; }
+.audio-time { font-family: var(--mono); font-size: 10px; color: var(--muted); min-width: 30px; text-align: right; }
+.audio-speed { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-soft); font-family: var(--mono); font-size: 10px; padding: 3px 7px; line-height: 1.2; }
+.audio-speed:hover { border-color: var(--ink-soft); color: var(--ink); }
 .filter-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 20px; }
 .filter-chip {
   padding: 6px 13px;
@@ -447,6 +467,8 @@ mark { background: #f4d79f; color: inherit; padding: 0 1px; }
   .hl-item { border: 1px solid rgba(245, 235, 213, .16); padding: 10px 11px; border-radius: 2px; }
   .hl-item:last-child { border-bottom: 1px solid rgba(245, 235, 213, .16); }
   .hl-title { font-size: 12px; }
+  .today-head { grid-template-columns: 1fr auto; align-items: end; }
+  .today-head .audio-slot { grid-column: 1 / -1; grid-row: 2; max-width: none; }
 }
 @media (max-width: 780px) {
   body { font-size: 14px; }
@@ -495,6 +517,9 @@ mark { background: #f4d79f; color: inherit; padding: 0 1px; }
   .hl-item { border: 0; border-top: 1px solid rgba(245, 235, 213, .17); border-radius: 0; padding: 10px 0; }
   .hl-item:last-child { border-bottom: 1px solid rgba(245, 235, 213, .17); }
   .section-head { align-items: flex-start; flex-direction: column; gap: 4px; margin-top: 27px; }
+  .today-head { display: grid; grid-template-columns: 1fr; align-items: start; gap: 8px; }
+  .today-head .audio-slot { grid-column: 1; grid-row: auto; max-width: none; }
+  .audio-player { padding: 8px 11px 8px 8px; gap: 9px; }
   .section-title { font-size: 23px; }
   .section-note { text-align: left; }
   .feed, .search-grid { grid-template-columns: 1fr; }

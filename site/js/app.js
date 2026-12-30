@@ -20,7 +20,12 @@
     selectedDate: null,
     category: 'all',
     view: 'today',
-    query: ''
+    query: '',
+    audioKey: null,
+    audioEl: null,
+    audioUrl: null,
+    audioDate: null,
+    audioToken: 0
   };
 
   /* ---------- Helpers ---------- */
@@ -161,7 +166,15 @@
       ['decrypt']
     );
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(meta.iv) }, key, b64ToBytes(meta.ciphertext));
-    return JSON.parse(new TextDecoder().decode(plain));
+    const audioSalt = meta.audio_salt ? b64ToBytes(meta.audio_salt) : b64ToBytes(meta.salt);
+    const audioKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: audioSalt, iterations: meta.iterations, hash: 'SHA-256' },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    return { payload: JSON.parse(new TextDecoder().decode(plain)), audioKey };
   }
 
   async function unlock(code, remember) {
@@ -171,9 +184,10 @@
     btn.textContent = '正在解锁…';
     err.textContent = '';
     try {
-      const payload = await decryptVault(code.trim());
+      const { payload, audioKey } = await decryptVault(code.trim());
       if (!payload || !Array.isArray(payload.days) || !payload.days.length) throw new Error('内容为空');
       state.payload = payload;
+      state.audioKey = audioKey;
       state.selectedDate = payload.days[0].date;
       state.category = 'all';
       state.query = '';
@@ -196,6 +210,8 @@
   }
 
   function lock() {
+    stopAudio();
+    state.audioKey = null;
     localStorage.removeItem(KEY_STORAGE);
     state.payload = null;
     state.selectedDate = null;
@@ -434,12 +450,192 @@
     root.appendChild(container);
   }
 
+  /* ---------- Daily audio player ---------- */
+  const fmtAudioTime = seconds => {
+    const s = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  function stopAudio() {
+    state.audioToken = (state.audioToken || 0) + 1;
+    const a = state.audioEl;
+    if (a) {
+      try { a.pause(); } catch {}
+      try { a.removeAttribute('src'); a.load(); } catch {}
+    }
+    if (state.audioUrl) {
+      URL.revokeObjectURL(state.audioUrl);
+      state.audioUrl = null;
+    }
+    state.audioEl = null;
+    state.audioDate = null;
+  }
+
+  function renderAudio(day) {
+    const slot = $('#audio-slot');
+    if (!day || !day.audio) {
+      stopAudio();
+      slot.hidden = true;
+      slot.innerHTML = '';
+      return;
+    }
+    if (state.audioDate === day.date && state.audioEl) return;
+
+    stopAudio();
+    const myToken = state.audioToken;
+    const meta = day.audio;
+    const totalFromMeta = Number(meta.duration) || 0;
+
+    slot.hidden = false;
+    slot.innerHTML = '';
+    const player = document.createElement('div');
+    player.className = 'audio-player';
+    player.innerHTML = `
+      <button type="button" class="audio-play" aria-label="播放本期音频">
+        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
+        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>
+      </button>
+      <div class="audio-body">
+        <div class="audio-head">
+          <span class="audio-title">本期音频</span>
+          <span class="audio-duration">${esc(meta.duration_text || '')}</span>
+        </div>
+        <input type="range" class="audio-range" min="0" max="${totalFromMeta || 100}" step="0.1" value="0" aria-label="播放进度">
+      </div>
+      <span class="audio-time">0:00</span>
+      <button type="button" class="audio-speed" title="切换播放速度">1×</button>`;
+    slot.appendChild(player);
+
+    const audio = new Audio();
+    audio.preload = 'none';
+    state.audioEl = audio;
+    state.audioDate = day.date;
+
+    const playBtn = $('.audio-play', player);
+    const range = $('.audio-range', player);
+    const timeEl = $('.audio-time', player);
+    const durEl = $('.audio-duration', player);
+    const speedBtn = $('.audio-speed', player);
+    let speed = 1;
+    let total = totalFromMeta || 0;
+    const hasSrc = () => !!audio.getAttribute('src');
+
+    const setPlaying = playing => {
+      player.classList.toggle('playing', playing);
+      playBtn.setAttribute('aria-label', playing ? '暂停本期音频' : '播放本期音频');
+    };
+    const updateTime = () => {
+      const cur = audio.currentTime || 0;
+      if (isFinite(audio.duration) && audio.duration > 0) total = audio.duration;
+      timeEl.textContent = fmtAudioTime(cur);
+      if (total > 0) {
+        range.max = total;
+        if (!player.dataset.dragging) range.value = Math.min(cur, total);
+        range.style.setProperty('--p', `${Math.min(100, cur / total * 100)}%`);
+      }
+      durEl.textContent = meta.duration_text || (total > 0 ? fmtAudioTime(total) : '');
+    };
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        total = audio.duration;
+        range.max = total;
+      }
+      updateTime();
+    });
+    audio.addEventListener('timeupdate', updateTime);
+    audio.addEventListener('play', () => setPlaying(true));
+    audio.addEventListener('pause', () => setPlaying(false));
+    audio.addEventListener('ended', () => {
+      setPlaying(false);
+      timeEl.textContent = '0:00';
+      range.value = 0;
+      range.style.setProperty('--p', '0%');
+    });
+    audio.addEventListener('error', () => {
+      if (myToken !== state.audioToken) return;
+      player.classList.remove('loading');
+      setPlaying(false);
+      durEl.textContent = '加载失败，稍后再试';
+    });
+
+    async function ensureLoaded() {
+      if (hasSrc()) return true;
+      if (!state.audioKey || myToken !== state.audioToken) return false;
+      player.classList.add('loading');
+      try {
+        const res = await fetch(`${meta.file}?ts=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`audio ${res.status}`);
+        const buf = await res.arrayBuffer();
+        if (myToken !== state.audioToken) return false;
+        const bytes = new Uint8Array(buf);
+        if (bytes.length < 13) throw new Error('audio payload invalid');
+        const iv = bytes.slice(0, 12);
+        const ct = bytes.slice(12);
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, state.audioKey, ct);
+        if (myToken !== state.audioToken) return false;
+        const blob = new Blob([plain], { type: meta.mime || 'audio/mp4' });
+        state.audioUrl = URL.createObjectURL(blob);
+        audio.src = state.audioUrl;
+        audio.preload = 'auto';
+        audio.playbackRate = speed;
+        audio.load();
+        return true;
+      } catch (e) {
+        console.error(e);
+        if (myToken === state.audioToken) {
+          player.classList.remove('loading');
+          durEl.textContent = '加载失败，稍后再试';
+        }
+        return false;
+      }
+    }
+
+    playBtn.addEventListener('click', async () => {
+      if (audio.paused) {
+        if (!hasSrc()) {
+          const ok = await ensureLoaded();
+          if (!ok) return;
+        }
+        player.classList.remove('loading');
+        try { await audio.play(); } catch (e) { console.error(e); }
+      } else {
+        audio.pause();
+      }
+    });
+
+    range.addEventListener('input', () => {
+      player.dataset.dragging = '1';
+      const cur = Number(range.value) || 0;
+      range.style.setProperty('--p', `${total > 0 ? cur / total * 100 : 0}%`);
+      timeEl.textContent = fmtAudioTime(cur);
+    });
+    range.addEventListener('change', async () => {
+      delete player.dataset.dragging;
+      const cur = Number(range.value) || 0;
+      if (!hasSrc()) {
+        const ok = await ensureLoaded();
+        if (!ok) return;
+      }
+      if (hasSrc() && isFinite(audio.duration)) audio.currentTime = Math.min(cur, audio.duration || cur);
+    });
+    speedBtn.addEventListener('click', () => {
+      const speeds = [1, 1.25, 1.5, 0.8];
+      speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
+      audio.playbackRate = speed;
+      speedBtn.textContent = `${speed}×`;
+    });
+
+    updateTime();
+  }
+
   function renderToday() {
     const day = selectedDay();
     if (!day) return;
     renderHero(day);
     renderFilters(day);
     renderFeed(day);
+    renderAudio(day);
     renderSidebar();
   }
 

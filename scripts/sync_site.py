@@ -30,6 +30,12 @@ DAILY_DIR = BASE / "data" / "daily"
 SITE_DATA = BASE / "site" / "data"
 DEFAULT_FEEDBACK = Path("/home/user/Doubao/chats/38461350820548866/孔少琪_播客反馈记录.md")
 DEFAULT_PASSCODE = Path("/home/user/Doubao/chats/38461350820548866/news_site_passcode.txt")
+CHAT_DIR = BASE.parent
+AUDIO_OUT_DIR = SITE_DATA / "audio"
+AUDIO_MANIFEST = BASE / "data" / "audio_manifest.json"
+# 固定盐值：让旧日期的音频在后续每天重新生成 meta.json（随机新盐）后仍可解密。
+AUDIO_SALT = b"kong-daily-audio-salt-v1"
+AUDIO_BITRATE = "48k"
 TZ_SH = timezone(timedelta(hours=8))
 CATS = {"ai": "AI 科学技术", "china": "中国就业形势", "world": "国际就业形势", "local": "成都 / 宜宾本地玩乐"}
 ITERATIONS = 210_000
@@ -104,6 +110,101 @@ def load_feedback(path: Path) -> list[dict]:
     return entries
 
 
+def derive_audio_key(passcode: str) -> bytes:
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=AUDIO_SALT, iterations=ITERATIONS)
+    return kdf.derive(passcode.encode("utf-8"))
+
+
+def audio_source_for(date: str) -> Path | None:
+    names = [
+        f"AI与就业早间播客_{date}.wav",
+        f"AI与就业早间播客_{date}.m4a",
+        f"AI与就业早间播客_{date}.mp3",
+        f"AI与就业早间播客_{date}_三人对话版.wav",
+    ]
+    for name in names:
+        p = CHAT_DIR / name
+        if p.exists():
+            return p
+    return None
+
+
+def fmt_mmss(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def load_audio_manifest() -> dict:
+    if AUDIO_MANIFEST.exists():
+        try:
+            return json.loads(AUDIO_MANIFEST.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def save_audio_manifest(manifest: dict) -> None:
+    AUDIO_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    AUDIO_MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def ensure_audio(date: str, audio_key: bytes, manifest: dict) -> dict | None:
+    src = audio_source_for(date)
+    entry = manifest.get(date)
+    enc_path = AUDIO_OUT_DIR / f"{date}.enc"
+    if src:
+        stat = src.stat()
+        if entry and enc_path.exists() and entry.get("source_mtime") == stat.st_mtime and entry.get("source_size") == stat.st_size:
+            return entry
+    elif entry and enc_path.exists():
+        return entry
+    else:
+        print(f"[提醒] {date} 没有找到音频文件，网页暂不显示播放器", file=sys.stderr)
+        return None
+
+    AUDIO_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_dir = BASE / "data" / ".tmp_audio"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_m4a = tmp_dir / f"{date}.m4a"
+    try:
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+            "-vn", "-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-movflags", "+faststart", str(tmp_m4a)
+        ], check=True)
+        probe = subprocess.run([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=nw=1:nk=1", str(tmp_m4a)
+        ], check=True, text=True, capture_output=True)
+        duration = float(probe.stdout.strip())
+        raw = tmp_m4a.read_bytes()
+        iv = os.urandom(12)
+        ct = AESGCM(audio_key).encrypt(iv, raw, None)
+        tmp_enc = enc_path.with_suffix(".enc.tmp")
+        tmp_enc.write_bytes(iv + ct)
+        os.replace(tmp_enc, enc_path)
+        entry = {
+            "file": f"data/audio/{date}.enc",
+            "mime": "audio/mp4",
+            "duration": round(duration, 2),
+            "duration_text": fmt_mmss(duration),
+            "size": len(raw),
+            "source_name": src.name,
+            "source_mtime": src.stat().st_mtime,
+            "source_size": src.stat().st_size,
+        }
+        manifest[date] = entry
+        print(f"已生成音频 {date}: {entry['duration_text']}，明文 {len(raw)/1024/1024:.1f} MB，加密后 {enc_path.stat().st_size/1024/1024:.1f} MB")
+        return entry
+    finally:
+        if tmp_m4a.exists():
+            tmp_m4a.unlink()
+        try:
+            tmp_dir.rmdir()
+        except OSError:
+            pass
+
+
 def encrypt_payload(payload: dict, passcode: str) -> dict:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     salt = os.urandom(16)
@@ -126,12 +227,14 @@ def run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
 
 
 def git_sync(no_push: bool) -> None:
-    meta_path = "site/data/meta.json"
-    status = run(["git", "status", "--porcelain", "--", meta_path]).stdout.strip()
+    paths = ["site/data/meta.json"]
+    if AUDIO_OUT_DIR.exists():
+        paths += sorted(str(p.relative_to(BASE)) for p in AUDIO_OUT_DIR.glob("*.enc"))
+    status = run(["git", "status", "--porcelain", "--", *paths]).stdout.strip()
     if not status:
         print("网站数据无变化，跳过提交。")
         return
-    run(["git", "add", meta_path])
+    run(["git", "add", *paths])
     diff = run(["git", "diff", "--cached", "--quiet"], check=False)
     if diff.returncode == 0:
         print("暂存区无变化，跳过提交。")
@@ -170,6 +273,13 @@ def main() -> None:
 
     days = load_days()
     feedback = load_feedback(Path(args.feedback))
+    audio_key = derive_audio_key(passcode)
+    manifest = load_audio_manifest()
+    for d in days:
+        entry = ensure_audio(d["date"], audio_key, manifest)
+        if entry:
+            d["audio"] = {k: entry[k] for k in ("file", "mime", "duration", "duration_text", "size")}
+    save_audio_manifest(manifest)
     now = datetime.now(TZ_SH)
     payload = {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
@@ -182,6 +292,7 @@ def main() -> None:
         "feedback": feedback,
     }
     meta = encrypt_payload(payload, passcode)
+    meta["audio_salt"] = b64e(AUDIO_SALT)
     meta["updated_at"] = payload["generated_at"]
     meta["latest_date"] = days[0]["date"]
     meta["issue_count"] = len(days)
