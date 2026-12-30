@@ -455,7 +455,7 @@
         <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
         <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
     } else {
-      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 45 条资讯。`;
+      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天至少展示 45 条资讯。`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${news}</b><span>条新闻</span></div>
         <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>

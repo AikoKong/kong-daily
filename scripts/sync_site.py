@@ -6,7 +6,7 @@
   python3 scripts/sync_site.py --no-push  # 只生成，不 push（本地预览/测试）
 
 数据约定：
-  data/website/YYYY-MM-DD.json —— 网站主数据：每天 45 条，五大栏目（含斜道工具）
+  data/website/YYYY-MM-DD.json —— 网站主数据：每天至少 45 条，五大栏目（含斜道工具），每小时可增量补新
   data/daily/YYYY-MM-DD.json   —— 播客每日 3+3+3+2 数据（原任务保持不动，作为播客音频与补充内容挂到当天）
   ../../38461350820548866/孔少琪_播客反馈记录.md —— 每日反馈 Markdown
 """
@@ -15,11 +15,13 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -36,6 +38,9 @@ DEFAULT_PASSCODE = Path("/home/user/Doubao/chats/38461350820548866/news_site_pas
 CHAT_DIR = BASE.parent
 AUDIO_OUT_DIR = SITE_DATA / "audio"
 AUDIO_MANIFEST = BASE / "data" / "audio_manifest.json"
+LINK_CACHE = BASE / "data" / "link_cache.json"
+LINK_CACHE_TTL = 12 * 3600
+SYNC_LOCK = BASE / "data" / ".sync.lock"
 # 固定盐值：让旧日期的音频在后续每天重新生成 meta.json（随机新盐）后仍可解密。
 AUDIO_SALT = b"kong-daily-audio-salt-v1"
 AUDIO_BITRATE = "48k"
@@ -337,8 +342,29 @@ def ensure_audio(date: str, audio_key: bytes, manifest: dict) -> dict | None:
             pass
 
 
+def _load_link_cache() -> dict:
+    try:
+        if LINK_CACHE.exists():
+            data = json.loads(LINK_CACHE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_link_cache(cache: dict) -> None:
+    try:
+        LINK_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LINK_CACHE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, LINK_CACHE)
+    except Exception:
+        pass
+
+
 def check_links(days: list[dict]) -> None:
-    """发布前检查所有原文链接：遇到 404/410 或明显 404 页面直接中止，避免把死链推到网站。"""
+    """发布前检查原文链接：遇到 404/410 或明显 404 页面直接中止；同一链接 12 小时内复用校验结果，避免每小时增量都重查全站。"""
     try:
         import requests
     except ImportError:
@@ -363,6 +389,16 @@ def check_links(days: list[dict]) -> None:
                         urls.append((d["date"], item.get("title", ""), u))
     if not urls:
         return
+    now = time.time()
+    cache = _load_link_cache()
+    to_probe = []
+    results = []
+    for row in urls:
+        cached = cache.get(row[2])
+        if isinstance(cached, dict) and not cached.get("bad") and now - float(cached.get("checked_at", 0)) < LINK_CACHE_TTL:
+            results.append((row[0], row[1], row[2], cached.get("status", "CACHED"), False))
+        else:
+            to_probe.append(row)
     ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     markers = ("page not found", "page doesn't exist", "404 not found", "404错误", "页面不存在", "找不到页面", "页面未找到", "this page doesn")
 
@@ -377,11 +413,16 @@ def check_links(days: list[dict]) -> None:
         except Exception as e:
             return (date, title, url, f"ERR:{str(e)[:60]}", False)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        results = list(ex.map(probe, urls))
+    if to_probe:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+            fresh = list(ex.map(probe, to_probe))
+        results.extend(fresh)
+        for date, title, url, status, bad in fresh:
+            cache[url] = {"checked_at": now, "status": status, "bad": bad}
+        _save_link_cache(cache)
     bad = [r for r in results if r[4]]
     unverifiable = [r for r in results if not r[4] and (isinstance(r[3], str) or r[3] in (202, 403, 429, 503))]
-    print(f"链接校验：共 {len(urls)} 条，404/死链 {len(bad)} 条，反爬待确认 {len(unverifiable)} 条")
+    print(f"链接校验：共 {len(urls)} 条（缓存命中 {len(urls) - len(to_probe)} 条，新检查 {len(to_probe)} 条），404/死链 {len(bad)} 条，反爬待确认 {len(unverifiable)} 条")
     if unverifiable:
         for date, title, url, status, _ in unverifiable:
             print(f"[提醒] 反爬/暂不可验证 {status} {date} {url}", file=sys.stderr)
@@ -447,6 +488,9 @@ def main() -> None:
     ap.add_argument("--passcode-file", default=str(DEFAULT_PASSCODE))
     ap.add_argument("--feedback", default=str(DEFAULT_FEEDBACK))
     args = ap.parse_args()
+    SYNC_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    lock_handle = open(SYNC_LOCK, "w", encoding="utf-8")
+    fcntl.flock(lock_handle, fcntl.LOCK_EX)
 
     passcode = os.environ.get("KONG_NEWS_PASSCODE", "").strip()
     if not passcode:
@@ -474,7 +518,7 @@ def main() -> None:
         "site": {
             "title": "少琪 · 日知",
             "owner": "孔少琪",
-            "tagline": "每天 45 条高质量资讯 · 学术科研兼顾交通物流与综合前沿 · 新增斜道工具 · 播客负责精选，网站负责全面",
+            "tagline": "每天至少 45 条高质量资讯 · 每小时有新消息就补 · 学术科研兼顾交通物流与综合前沿 · 斜道工具 · 播客负责精选，网站负责全面",
         },
         "days": days,
         "feedback": feedback,
