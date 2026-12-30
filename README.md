@@ -34,7 +34,7 @@ data/daily/YYYY-MM-DD.json     # 每天一期，追加不覆盖（已 gitignore�
 python3 scripts/sync_site.py
 ```
 
-脚本会：校验 JSON → 读取反馈 Markdown → 查找当天 `AI与就业早间播客_YYYY-MM-DD.wav` 并压成 48k AAC、加密写入 `site/data/audio/YYYY-MM-DD.enc` → 加密生成 `site/data/meta.json` → commit/push → GitHub Actions 自动部署 Pages。
+脚本会：校验 JSON → **校验全部原文链接（遇到 404/死链直接中止发布）** → 读取反馈 Markdown → 查找当天 `AI与就业早间播客_YYYY-MM-DD.wav` 并压成 48k AAC、加密写入 `site/data/audio/YYYY-MM-DD.enc` → 加密生成 `site/data/meta.json` → commit/push → GitHub Actions 自动部署 Pages。
 
 - 04:30 播客任务结束前写入当天 JSON，然后运行同步脚本
 - 21:00 反馈归档任务更新反馈 Markdown 后运行同步脚本

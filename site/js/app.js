@@ -79,6 +79,7 @@
     ['本地宝', ['bendibao']], ['B站', ['bilibili']], ['哔哩', ['bilibili']],
     ['IT之家', ['ithome']], ['TechNode', ['technode']], ['新华', ['xinhuanet']],
     ['新浪', ['sina']], ['新京报', ['bjnews']], ['北京日报', ['bjd']],
+    ['凤凰', ['ifeng']], ['腾讯', ['qq.com']],
     ['国资委', ['sasac']], ['人社部', ['mohrss']], ['中国政府网', ['gov.cn']],
     ['人民政府', ['gov.cn']], ['宜宾发布', ['yibinrm']], ['宜宾市融媒体', ['yibinrm']],
     ['宜宾', ['yibin']], ['四川观察', ['sctv']], ['四川新闻网', ['scnews', 'newssc']],

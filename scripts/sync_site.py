@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
 import json
 import os
 import re
@@ -205,6 +206,51 @@ def ensure_audio(date: str, audio_key: bytes, manifest: dict) -> dict | None:
             pass
 
 
+def check_links(days: list[dict]) -> None:
+    """发布前检查所有原文链接：遇到 404/410 或明显 404 页面直接中止，避免把死链推到网站。"""
+    try:
+        import requests
+    except ImportError:
+        print("[提醒] 未安装 requests，跳过链接校验", file=sys.stderr)
+        return
+    urls = []
+    seen = set()
+    for d in days:
+        for cat in d.get("categories", []):
+            for item in cat.get("items", []):
+                for u in (item.get("urls") or []):
+                    if u and u not in seen:
+                        seen.add(u)
+                        urls.append((d["date"], item.get("title", ""), u))
+    if not urls:
+        return
+    ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    markers = ("page not found", "page doesn't exist", "404 not found", "404错误", "页面不存在", "找不到页面", "页面未找到", "this page doesn")
+
+    def probe(row):
+        date, title, url = row
+        try:
+            r = requests.get(url, timeout=15, allow_redirects=True, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+            head = r.text[:60000].lower() if "text" in r.headers.get("content-type", "") else ""
+            suspicious = any(m in head for m in markers)
+            bad = r.status_code in (404, 410) or suspicious
+            return (date, title, url, r.status_code, bad)
+        except Exception as e:
+            return (date, title, url, f"ERR:{str(e)[:60]}", False)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(probe, urls))
+    bad = [r for r in results if r[4]]
+    unverifiable = [r for r in results if not r[4] and (isinstance(r[3], str) or r[3] in (202, 403, 429, 503))]
+    print(f"链接校验：共 {len(urls)} 条，404/死链 {len(bad)} 条，反爬待确认 {len(unverifiable)} 条")
+    if unverifiable:
+        for date, title, url, status, _ in unverifiable:
+            print(f"[提醒] 反爬/暂不可验证 {status} {date} {url}", file=sys.stderr)
+    if bad:
+        lines = [f"  - {date} [{status}] {title[:28]} -> {url}" for date, title, url, status, _ in bad]
+        raise SystemExit("[错误] 发现打不开的原文链接，已中止发布：\n" + "\n".join(lines))
+
+
 def encrypt_payload(payload: dict, passcode: str) -> dict:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     salt = os.urandom(16)
@@ -258,6 +304,7 @@ def git_sync(no_push: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--skip-link-check", action="store_true")
     ap.add_argument("--passcode-file", default=str(DEFAULT_PASSCODE))
     ap.add_argument("--feedback", default=str(DEFAULT_FEEDBACK))
     args = ap.parse_args()
@@ -272,6 +319,8 @@ def main() -> None:
         raise SystemExit("[错误] 访问码太短，至少 6 位")
 
     days = load_days()
+    if not args.skip_link_check:
+        check_links(days)
     feedback = load_feedback(Path(args.feedback))
     audio_key = derive_audio_key(passcode)
     manifest = load_audio_manifest()
