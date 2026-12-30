@@ -18,7 +18,7 @@
     coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
   };
   const CAT_SHORT = {
-    ai: 'AI与科学技术', research: '学术科研', china: '中国就业', world: '海外就业',
+    ai: 'AI与科学技术', research: '学术研究与科研、前沿技术', china: '中国就业形势', world: '海外就业形势',
     coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
   };
   const TRACK_LABEL = { transport: '交通运输与物流', general: '综合前沿' };
@@ -443,7 +443,7 @@
     $('#hero-weekday').textContent = day.weekday || '';
     $('#hero-date').textContent = fmtDate(day.date);
     if (isSite) {
-      const podNote = day.podcast ? '本期播客 3+3+3+2 已同步，音频在「今日全部资讯」标题右侧，播客独有内容在页面底部。' : '';
+      const podNote = day.podcast ? '本期播客 3+3+3+2 已同步，音频就在「今日全部资讯」标题旁，播客独有内容在页面底部。' : '';
       $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，分 4 个栏目：AI与科学技术、学术研究与科研、中国就业形势、海外就业形势各 10 条。播客负责精选，网站负责全面；${podNote}`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${all.length}</b><span>条资讯</span></div>
