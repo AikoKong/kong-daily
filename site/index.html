@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="theme-color" content="#f2eee5">
+  <title>少琪 · 日知｜个人资讯台</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="lock" class="lock-screen">
+    <div class="lock-glow lock-glow-a"></div>
+    <div class="lock-glow lock-glow-b"></div>
+    <div class="lock-card">
+      <div class="lock-kicker">PRIVATE DAILY BRIEF</div>
+      <div class="lock-mark">少琪<span>·</span>日知</div>
+      <p class="lock-sub">个人资讯台 · 每天 9 条新闻 + 2 条本地玩乐</p>
+      <form id="unlock-form" autocomplete="off">
+        <label for="passcode">访问码</label>
+        <input id="passcode" name="passcode" type="password" inputmode="numeric" autocomplete="off" placeholder="输入 8 位访问码" maxlength="32" required>
+        <label class="remember"><input id="remember" type="checkbox"> 记住这台设备</label>
+        <button type="submit" id="unlock-btn">进入资讯台</button>
+        <p id="lock-error" class="lock-error" role="alert"></p>
+      </form>
+      <p class="lock-note">内容在浏览器本地解密，没有访问码看不到任何资讯。</p>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <div id="drawer-mask" class="drawer-mask"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-wrap">
+        <a class="brand" href="#today" id="brand-link">少琪<span>·</span>日知<small>DAILY BRIEF</small></a>
+        <button class="drawer-close" id="drawer-close" aria-label="关闭菜单">×</button>
+      </div>
+      <div class="side-rule"></div>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-item active" data-view="today">
+          <span class="nav-ico">◉</span> 今日资讯
+        </button>
+        <button class="nav-item" data-view="archive">
+          <span class="nav-ico">▤</span> 历史归档 <span id="archive-count" class="nav-count"></span>
+        </button>
+        <button class="nav-item" data-view="feedback">
+          <span class="nav-ico">✎</span> 我的反馈
+        </button>
+      </nav>
+
+      <div class="side-block">
+        <div class="side-label">日期档案 <span id="side-total"></span></div>
+        <div id="date-list" class="date-list"></div>
+      </div>
+
+      <div class="side-foot">
+        <div class="side-updated" id="side-updated"></div>
+        <button id="lock-btn" class="lock-btn">锁定并退出</button>
+      </div>
+    </aside>
+
+    <div class="mobile-bar">
+      <button id="mobile-menu-btn" class="mobile-menu-btn" aria-label="打开档案菜单">☰</button>
+      <a class="mobile-brand" href="#today">少琪<span>·</span>日知</a>
+      <button id="mobile-lock-btn" class="mobile-lock-btn" aria-label="锁定">锁定</button>
+    </div>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="search-box">
+          <span class="search-ico" aria-hidden="true">⌕</span>
+          <input id="search" type="search" placeholder="搜索标题、摘要、来源、反馈…" autocomplete="off" aria-label="搜索历史资讯">
+          <button id="clear-search" class="clear-search" aria-label="清空搜索" hidden>×</button>
+        </div>
+        <div class="topbar-note">私人资讯台 · 自动归档每天 04:30 更新</div>
+      </header>
+
+      <section id="today-view" class="view">
+        <div class="hero">
+          <div class="hero-grid"></div>
+          <div class="hero-content">
+            <div class="hero-meta">
+              <span id="hero-eyebrow" class="eyebrow"></span>
+              <span id="hero-weekday" class="hero-weekday"></span>
+            </div>
+            <h1 id="hero-date" class="hero-date"></h1>
+            <p id="hero-deck" class="hero-deck"></p>
+            <div id="hero-stats" class="hero-stats"></div>
+          </div>
+          <div id="hero-highlights" class="hero-highlights"></div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">TODAY'S BRIEF</div>
+            <h2 id="feed-title" class="section-title">今日全部资讯</h2>
+          </div>
+          <div id="feed-date-note" class="section-note"></div>
+        </div>
+
+        <div id="filter-row" class="filter-row" role="tablist" aria-label="资讯类别"></div>
+        <div id="feed" class="feed"></div>
+      </section>
+
+      <section id="archive-view" class="view" hidden>
+        <div class="section-head page-head">
+          <div>
+            <div class="section-kicker">ARCHIVE</div>
+            <h2 class="section-title">历史资讯归档</h2>
+          </div>
+          <div id="archive-note" class="section-note"></div>
+        </div>
+        <div id="archive-list" class="archive-list"></div>
+      </section>
+
+      <section id="feedback-view" class="view" hidden>
+        <div class="section-head page-head">
+          <div>
+            <div class="section-kicker">MY FEEDBACK</div>
+            <h2 class="section-title">我的反馈档案</h2>
+          </div>
+          <div class="section-note">每天听完播客后的反馈与认知记录</div>
+        </div>
+        <div id="feedback-list" class="feedback-list"></div>
+      </section>
+
+      <section id="search-view" class="view" hidden>
+        <div class="section-head page-head">
+          <div>
+            <div class="section-kicker">SEARCH</div>
+            <h2 id="search-title" class="section-title">搜索结果</h2>
+          </div>
+          <div id="search-note" class="section-note"></div>
+        </div>
+        <div id="search-results" class="search-results"></div>
+      </section>
+
+      <footer class="footer">
+        <span>少琪 · 日知</span>
+        <span>个人资讯台 · 数据来自每日 04:30 资讯任务</span>
+      </footer>
+    </main>
+  </div>
+
+  <template id="card-template">
+    <article class="news-card">
+      <div class="card-top">
+        <span class="cat-badge"></span>
+        <span class="card-date"></span>
+      </div>
+      <h3 class="card-title"><a target="_blank" rel="noopener"></a></h3>
+      <p class="card-summary"></p>
+      <button class="expand-btn" type="button">展开全文</button>
+      <div class="card-why"><span class="tag">为什么重要</span><p></p></div>
+      <div class="card-me"><span class="tag">对少琪有什么用</span><p></p></div>
+      <div class="card-source"></div>
+    </article>
+  </template>
+
+  <script src="js/app.js" defer></script>
+</body>
+</html>

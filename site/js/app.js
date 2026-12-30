@@ -1,0 +1,635 @@
+/* 少琪 · 日知 — personal daily brief */
+(() => {
+  'use strict';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const CAT_ORDER = ['ai', 'china', 'world', 'local'];
+  const CAT_NAME = {
+    ai: 'AI 科学技术',
+    china: '中国就业形势',
+    world: '国际就业形势',
+    local: '成都 / 宜宾本地玩乐'
+  };
+  const CAT_BADGE = { ai: 'AI 科学技术', china: '中国就业', world: '国际就业', local: '本地玩乐' };
+  const CAT_SHORT = { ai: 'AI', china: '中国就业', world: '国际就业', local: '本地玩乐' };
+  const KEY_STORAGE = 'kong_news_code_v1';
+
+  const state = {
+    payload: null,
+    selectedDate: null,
+    category: 'all',
+    view: 'today',
+    query: ''
+  };
+
+  /* ---------- Helpers ---------- */
+  const esc = (s = '') => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDate = (iso = '') => iso.replaceAll('-', '.');
+  const fmtDateShort = (iso = '') => iso.slice(5).replace('-', '.');
+  const weekdayShort = (w = '') => w.replace('星期', '周');
+  const todayISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  async function sha256Text(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  }
+  function highlight(text, query) {
+    const safe = esc(text);
+    const q = query.trim();
+    if (!q) return safe;
+    const terms = q.split(/\s+/).filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!terms.length) return safe;
+    return safe.replace(new RegExp(`(${terms.join('|')})`, 'gi'), '<mark>$1</mark>');
+  }
+  const latestDay = () => state.payload.days[0];
+  const selectedDay = () => state.payload.days.find(d => d.date === state.selectedDate) || latestDay();
+  const dayItems = (day, catKey = null) => {
+    const out = [];
+    for (const cat of day.categories || []) {
+      if (catKey && cat.key !== catKey) continue;
+      for (const item of cat.items || []) out.push({ ...item, cat: cat.key, catName: CAT_NAME[cat.key] || cat.name || cat.key });
+    }
+    return out;
+  };
+  const dayStats = day => {
+    const all = dayItems(day);
+    const news = all.filter(i => i.cat !== 'local').length;
+    const local = all.filter(i => i.cat === 'local').length;
+    return { all, news, local };
+  };
+
+  /* ---------- Unlock ---------- */
+  async function decryptVault(code) {
+    const res = await fetch(`data/meta.json?ts=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('数据文件还没准备好');
+    const meta = await res.json();
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: b64ToBytes(meta.salt), iterations: meta.iterations, hash: 'SHA-256' },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(meta.iv) }, key, b64ToBytes(meta.ciphertext));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  async function unlock(code, remember) {
+    const btn = $('#unlock-btn');
+    const err = $('#lock-error');
+    btn.disabled = true;
+    btn.textContent = '正在解锁…';
+    err.textContent = '';
+    try {
+      const payload = await decryptVault(code.trim());
+      if (!payload || !Array.isArray(payload.days) || !payload.days.length) throw new Error('内容为空');
+      state.payload = payload;
+      state.selectedDate = payload.days[0].date;
+      state.category = 'all';
+      state.query = '';
+      state.view = 'today';
+      if (remember) localStorage.setItem(KEY_STORAGE, code.trim());
+      $('#lock').hidden = true;
+      $('#app').hidden = false;
+      $('#passcode').value = '';
+      renderAll();
+      window.scrollTo(0, 0);
+    } catch (e) {
+      console.error(e);
+      err.textContent = '访问码不对，或者数据还没同步。再试一次。';
+      $('#passcode').focus();
+      $('#passcode').select();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '进入资讯台';
+    }
+  }
+
+  function lock() {
+    localStorage.removeItem(KEY_STORAGE);
+    state.payload = null;
+    state.selectedDate = null;
+    state.query = '';
+    state.category = 'all';
+    state.view = 'today';
+    $('#app').hidden = true;
+    $('#lock').hidden = false;
+    $('#search').value = '';
+    $('#lock-error').textContent = '';
+    closeDrawer();
+    $('#passcode').focus();
+  }
+
+  /* ---------- Render: sidebar ---------- */
+  function renderSidebar() {
+    const days = state.payload.days;
+    $('#archive-count').textContent = days.length;
+    $('#side-total').textContent = `共 ${days.length} 期`;
+    const updated = state.payload.generated_at || '';
+    $('#side-updated').textContent = updated ? `数据更新于 ${updated.slice(0, 16).replace('T', ' ')}` : '';
+    const list = $('#date-list');
+    list.innerHTML = '';
+    days.forEach(day => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'date-item' + (day.date === state.selectedDate && state.view === 'today' ? ' active' : '');
+      b.innerHTML = `<span class="date-num">${esc(fmtDateShort(day.date))}</span><span class="date-meta">${esc(weekdayShort(day.weekday))} · 第 ${esc(day.issue)} 期</span>`;
+      b.addEventListener('click', () => {
+        state.selectedDate = day.date;
+        state.category = 'all';
+        state.query = '';
+        $('#search').value = '';
+        showView('today');
+        closeDrawer();
+      });
+      list.appendChild(b);
+    });
+  }
+
+  /* ---------- Render: cards ---------- */
+  function renderCard(item, ctx = {}) {
+    const tpl = $('#card-template');
+    const node = tpl.content.firstElementChild.cloneNode(true);
+    const cat = item.cat || 'ai';
+    node.dataset.cat = cat;
+    const badge = $('.cat-badge', node);
+    badge.textContent = ctx.badge || CAT_BADGE[cat] || cat;
+    badge.title = CAT_NAME[cat] || '';
+    const dateEl = $('.card-date', node);
+    const dateText = item.published_at ? `${fmtDate(item.published_at)} 发布` : '';
+    dateEl.textContent = dateText + (ctx.day ? ` · 第 ${ctx.day.issue} 期` : '');
+    if (!dateText && ctx.day) dateEl.textContent = `${fmtDate(ctx.day.date)} · 第 ${ctx.day.issue} 期`;
+
+    const titleLink = $('.card-title a', node);
+    const url = item.source_url || (item.urls && item.urls[0]) || '';
+    titleLink.textContent = item.title || '';
+    if (url) {
+      titleLink.href = url;
+      titleLink.target = '_blank';
+      titleLink.rel = 'noopener';
+    } else {
+      titleLink.removeAttribute('href');
+    }
+    if (ctx.query) titleLink.innerHTML = highlight(item.title || '', ctx.query);
+
+    const summary = $('.card-summary', node);
+    const text = item.summary || '';
+    if (ctx.query) summary.innerHTML = highlight(text, ctx.query); else summary.textContent = text;
+    const expandBtn = $('.expand-btn', node);
+    if (text.length > 110) {
+      summary.classList.add('clamped');
+      expandBtn.hidden = false;
+      expandBtn.textContent = '展开全文';
+      expandBtn.addEventListener('click', () => {
+        const clamped = summary.classList.toggle('clamped');
+        expandBtn.textContent = clamped ? '展开全文' : '收起';
+      });
+    } else {
+      expandBtn.hidden = true;
+    }
+
+    const whyBox = $('.card-why', node);
+    if (item.why) {
+      $('p', whyBox).innerHTML = ctx.query ? highlight(item.why, ctx.query) : esc(item.why);
+    } else whyBox.hidden = true;
+
+    const meBox = $('.card-me', node);
+    if (item.me) {
+      $('p', meBox).innerHTML = ctx.query ? highlight(item.me, ctx.query) : esc(item.me);
+    } else meBox.hidden = true;
+
+    const source = $('.card-source', node);
+    const srcText = item.source || '';
+    if (srcText || url) {
+      const label = document.createElement('span');
+      label.className = 'source-label';
+      label.textContent = '来源';
+      source.appendChild(label);
+      const a = document.createElement('a');
+      a.href = url || '#';
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.innerHTML = ctx.query ? highlight(srcText || '查看原文', ctx.query) : esc(srcText || '查看原文');
+      source.appendChild(a);
+      const count = (item.urls || []).length;
+      if (count > 1) {
+        const more = document.createElement('span');
+        more.className = 'more-links';
+        more.textContent = `· 共 ${count} 个来源链接`;
+        source.appendChild(more);
+      }
+    } else {
+      source.hidden = true;
+    }
+    return node;
+  }
+
+  /* ---------- Render: today ---------- */
+  function renderHero(day) {
+    const { all, news, local } = dayStats(day);
+    const realToday = day.date === todayISO();
+    const isLatest = day.date === latestDay().date;
+    const label = realToday ? '今日' : (isLatest ? '最新一期' : '历史存档');
+    $('#hero-eyebrow').textContent = `${label} · 第 ${day.issue} 期`;
+    $('#hero-weekday').textContent = day.weekday || '';
+    $('#hero-date').textContent = fmtDate(day.date);
+    $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。筛选标准就三个：最新、权威、跟你有用。`;
+    $('#hero-stats').innerHTML = `
+      <div class="stat"><b>${news}</b><span>条新闻</span></div>
+      <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>
+      <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
+      <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
+    const hl = $('#hero-highlights');
+    hl.innerHTML = '<div class="hl-label">本期重点</div>';
+    const top = [];
+    for (const cat of ['ai', 'china', 'world']) {
+      const c = (day.categories || []).find(x => x.key === cat);
+      if (c && c.items && c.items.length) top.push({ ...c.items[0], cat });
+    }
+    top.forEach((it, idx) => {
+      const a = document.createElement('a');
+      a.className = 'hl-item';
+      a.href = it.source_url || (it.urls && it.urls[0]) || '#';
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.innerHTML = `<div class="hl-top"><span class="hl-cat">${esc(CAT_BADGE[it.cat])}</span><span class="hl-rank">0${idx + 1}</span></div><div class="hl-title">${esc(it.title)}</div>`;
+      hl.appendChild(a);
+    });
+    $('#feed-title').textContent = realToday ? '今日全部资讯' : (isLatest ? '最新一期全部资讯' : `${fmtDate(day.date)} 全部资讯`);
+    $('#feed-date-note').textContent = `${fmtDate(day.date)} · 共 ${all.length} 条`;
+  }
+
+  function renderFilters(day) {
+    const row = $('#filter-row');
+    row.innerHTML = '';
+    const { all } = dayStats(day);
+    const counts = { all: all.length };
+    for (const c of day.categories || []) counts[c.key] = c.items.length;
+    const entries = [['all', '全部'], ...CAT_ORDER.filter(k => counts[k] !== undefined).map(k => [k, CAT_SHORT[k]])];
+    for (const [key, label] of entries) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'filter-chip' + (state.category === key ? ' active' : '');
+      b.textContent = `${label} ${counts[key]}`;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', state.category === key ? 'true' : 'false');
+      b.addEventListener('click', () => {
+        state.category = key;
+        renderFilters(day);
+        renderFeed(day);
+      });
+      row.appendChild(b);
+    }
+  }
+
+  function renderFeed(day, root = $('#feed'), query = '') {
+    root.innerHTML = '';
+    const cats = (day.categories || []).filter(c => state.category === 'all' || c.key === state.category);
+    if (!cats.length) {
+      root.innerHTML = '<div class="empty-state"><strong>这个类别今天没有内容</strong>换一个分类看看。</div>';
+      return;
+    }
+    const withItems = cats.filter(c => c.items && c.items.length);
+    if (!withItems.length) {
+      root.innerHTML = '<div class="empty-state"><strong>这里还没有资讯</strong>等下一期更新。</div>';
+      return;
+    }
+    const singleCat = withItems.length === 1 && state.category !== 'all';
+    const container = document.createElement('div');
+    container.className = 'feed' + (singleCat ? ' single-col' : '');
+    for (const cat of withItems) {
+      const head = document.createElement('div');
+      head.className = 'cat-head';
+      head.style.gridColumn = '1 / -1';
+      head.innerHTML = `<span class="cat-dot cat-${esc(cat.key)}"></span><h3>${esc(CAT_NAME[cat.key] || cat.name)}</h3><span class="cat-count">${cat.items.length} 条</span><span class="cat-line"></span>`;
+      container.appendChild(head);
+      cat.items.forEach((item, idx) => {
+        const card = renderCard({ ...item, cat: cat.key, catName: CAT_NAME[cat.key] }, { day, query });
+        card.style.animationDelay = `${Math.min(idx * 35, 240)}ms`;
+        container.appendChild(card);
+      });
+    }
+    root.appendChild(container);
+  }
+
+  function renderToday() {
+    const day = selectedDay();
+    if (!day) return;
+    renderHero(day);
+    renderFilters(day);
+    renderFeed(day);
+    renderSidebar();
+  }
+
+  /* ---------- Render: archive ---------- */
+  function renderArchive() {
+    const list = $('#archive-list');
+    const days = state.payload.days;
+    $('#archive-note').textContent = `共 ${days.length} 期 · 一天一期，不覆盖`;
+    list.innerHTML = '';
+    days.forEach(day => {
+      const { all, news, local } = dayStats(day);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'archive-card';
+      const top = ['ai', 'china', 'world'].map(k => (day.categories.find(c => c.key === k) || { items: [] }).items[0]).filter(Boolean);
+      btn.innerHTML = `
+        <div>
+          <div class="archive-date">${esc(fmtDate(day.date))}</div>
+          <div class="archive-weekday">${esc(day.weekday || '')} · ${esc(day.duration || '')}</div>
+          <span class="archive-badge">第 ${esc(day.issue)} 期 · ${news} 条新闻 + ${local} 条玩乐</span>
+        </div>
+        <div class="archive-titles">
+          ${top.map((it, i) => `<span>${String(i + 1).padStart(2, '0')}</span><a href="${esc(it.source_url || (it.urls && it.urls[0]) || '#')}" target="_blank" rel="noopener">${esc(it.title)}</a>`).join('')}
+          <div style="color:var(--muted);font-size:10.5px;margin-top:4px">点击卡片查看当天全部 ${all.length} 条资讯 →</div>
+        </div>`;
+      btn.addEventListener('click', e => {
+        if (e.target.closest('a')) return;
+        state.selectedDate = day.date;
+        state.category = 'all';
+        showView('today');
+      });
+      list.appendChild(btn);
+    });
+    renderSidebar();
+  }
+
+  /* ---------- Render: feedback ---------- */
+  function mdInline(raw) {
+    let s = esc(raw);
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s;
+  }
+  function mdToHtml(md) {
+    const lines = String(md || '').replace(/\r/g, '').split('\n');
+    let html = '';
+    let listType = null;
+    let para = [];
+    const flushPara = () => {
+      if (para.length) { html += `<p>${mdInline(para.join(' '))}</p>`; para = []; }
+    };
+    const closeList = () => {
+      if (listType) { html += `</${listType}>`; listType = null; }
+    };
+    const openList = type => {
+      if (listType !== type) { closeList(); html += `<${type}>`; listType = type; }
+    };
+    for (const raw of lines) {
+      const line = raw.replace(/\s+$/, '');
+      if (!line.trim()) { flushPara(); closeList(); continue; }
+      if (/^\s*---+$/.test(line)) { flushPara(); closeList(); html += '<hr>'; continue; }
+      let m;
+      if ((m = line.match(/^\s*###\s+(.+)$/))) { flushPara(); closeList(); html += `<h3>${mdInline(m[1])}</h3>`; continue; }
+      if ((m = line.match(/^\s*####\s+(.+)$/))) { flushPara(); closeList(); html += `<h4>${mdInline(m[1])}</h4>`; continue; }
+      if ((m = line.match(/^\s*##\s+(.+)$/))) { flushPara(); closeList(); html += `<h3>${mdInline(m[1])}</h3>`; continue; }
+      if ((m = line.match(/^\s*>\s?(.*)$/))) { flushPara(); closeList(); html += `<blockquote>${mdInline(m[1])}</blockquote>`; continue; }
+      if ((m = line.match(/^\s*[-*]\s+(.+)$/))) { flushPara(); openList('ul'); html += `<li>${mdInline(m[1])}</li>`; continue; }
+      if ((m = line.match(/^\s*\d+\.\s+(.+)$/))) { flushPara(); openList('ol'); html += `<li>${mdInline(m[1])}</li>`; continue; }
+      closeList();
+      para.push(line.trim());
+    }
+    flushPara();
+    closeList();
+    return html;
+  }
+
+  function renderFeedback() {
+    const list = $('#feedback-list');
+    const entries = state.payload.feedback || [];
+    list.innerHTML = '';
+    if (!entries.length) {
+      list.innerHTML = '<div class="empty-state"><strong>还没有反馈记录</strong>每天听完播客后的反馈会更新到这里。</div>';
+      return;
+    }
+    for (const entry of entries) {
+      const card = document.createElement('article');
+      card.className = 'feedback-card';
+      card.id = `fb-${entry.date}`;
+      card.innerHTML = `
+        <div class="feedback-meta">
+          <span class="feedback-date">${esc(fmtDate(entry.date))}</span>
+          <span class="feedback-title">${esc(entry.title || '播客收听反馈')}</span>
+        </div>
+        <div class="feedback-body">${mdToHtml(entry.markdown)}</div>`;
+      list.appendChild(card);
+    }
+    renderSidebar();
+  }
+
+  /* ---------- Render: search ---------- */
+  function searchAll(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return { items: [], feedback: [] };
+    const terms = q.split(/\s+/).filter(Boolean);
+    const itemHits = [];
+    for (const day of state.payload.days) {
+      for (const item of dayItems(day)) {
+        const title = (item.title || '').toLowerCase();
+        const summary = (item.summary || '').toLowerCase();
+        const why = (item.why || '').toLowerCase();
+        const me = (item.me || '').toLowerCase();
+        const source = (item.source || '').toLowerCase();
+        const hay = [title, summary, why, me, source, CAT_NAME[item.cat], day.date].join(' ');
+        if (!terms.every(t => hay.includes(t))) continue;
+        let score = 0;
+        for (const t of terms) {
+          if (title.includes(t)) score += 6;
+          if (summary.includes(t)) score += 2;
+          if (me.includes(t)) score += 2;
+          if (source.includes(t)) score += 1;
+        }
+        itemHits.push({ item, day, score });
+      }
+    }
+    itemHits.sort((a, b) => b.score - a.score || b.day.date.localeCompare(a.day.date));
+    const fbHits = [];
+    for (const fb of state.payload.feedback || []) {
+      const hay = `${fb.title || ''}\n${fb.markdown || ''}`.toLowerCase();
+      if (terms.every(t => hay.includes(t))) fbHits.push(fb);
+    }
+    return { items: itemHits, feedback: fbHits };
+  }
+
+  function extractSnippet(text, q, len = 160) {
+    const clean = String(text || '').replace(/[#>*`\-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const idx = clean.toLowerCase().indexOf(q.trim().toLowerCase());
+    if (idx < 0) return clean.slice(0, len) + (clean.length > len ? '…' : '');
+    const start = Math.max(0, idx - 48);
+    return (start > 0 ? '…' : '') + clean.slice(start, start + len) + (start + len < clean.length ? '…' : '');
+  }
+
+  function renderSearch() {
+    const q = state.query.trim();
+    const { items, feedback } = searchAll(q);
+    $('#search-title').textContent = `搜索「${q}」`;
+    $('#search-note').textContent = `${items.length} 条资讯 · ${feedback.length} 条反馈`;
+    const root = $('#search-results');
+    root.innerHTML = '';
+    if (!items.length && !feedback.length) {
+      root.innerHTML = '<div class="empty-state"><strong>没搜到相关内容</strong>换个关键词试试，比如“物流”“AI”“成都”。</div>';
+      return;
+    }
+    if (items.length) {
+      const byDay = new Map();
+      for (const hit of items) {
+        if (!byDay.has(hit.day.date)) byDay.set(hit.day.date, []);
+        byDay.get(hit.day.date).push(hit);
+      }
+      for (const [date, hits] of byDay) {
+        const day = state.payload.days.find(d => d.date === date);
+        const group = document.createElement('section');
+        group.innerHTML = `<h3 class="search-group-title">${esc(fmtDate(date))} <small>第 ${esc(day.issue)} 期 · ${esc(day.weekday || '')} · ${hits.length} 条</small></h3>`;
+        const grid = document.createElement('div');
+        grid.className = 'search-grid';
+        hits.forEach(({ item }) => {
+          grid.appendChild(renderCard(item, { day, query: q }));
+        });
+        group.appendChild(grid);
+        root.appendChild(group);
+      }
+    }
+    if (feedback.length) {
+      const group = document.createElement('section');
+      group.innerHTML = `<h3 class="search-group-title">反馈记录 <small>${feedback.length} 条命中</small></h3>`;
+      const wrap = document.createElement('div');
+      wrap.className = 'feedback-list';
+      feedback.forEach(fb => {
+        const card = document.createElement('article');
+        card.className = 'feedback-card';
+        card.innerHTML = `<div class="feedback-meta"><span class="feedback-date">${esc(fmtDate(fb.date))}</span><span class="feedback-title">${esc(fb.title || '')}</span></div>
+          <p class="search-snippet">${highlight(extractSnippet(fb.markdown, q), q)}</p>
+          <button class="expand-btn" type="button" style="margin-top:10px">查看完整反馈 →</button>`;
+        $('button', card).addEventListener('click', () => openFeedback(fb.date));
+        wrap.appendChild(card);
+      });
+      group.appendChild(wrap);
+      root.appendChild(group);
+    }
+  }
+
+  /* ---------- Navigation ---------- */
+  function showView(view) {
+    state.view = view;
+    for (const id of ['today-view', 'archive-view', 'feedback-view', 'search-view']) {
+      const el = $('#' + id);
+      if (el) el.hidden = id !== `${view}-view`;
+    }
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    if (view === 'today') renderToday();
+    else if (view === 'archive') renderArchive();
+    else if (view === 'feedback') renderFeedback();
+    else if (view === 'search') renderSearch();
+    renderSidebar();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openFeedback(date) {
+    state.query = '';
+    $('#search').value = '';
+    $('#clear-search').hidden = true;
+    showView('feedback');
+    const el = document.getElementById(`fb-${date}`);
+    if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  }
+
+  function renderAll() {
+    renderSidebar();
+    showView('today');
+  }
+
+  function closeDrawer() {
+    $('#sidebar').classList.remove('open');
+    $('#drawer-mask').classList.remove('show');
+  }
+  function openDrawer() {
+    $('#sidebar').classList.add('open');
+    $('#drawer-mask').classList.add('show');
+  }
+
+  /* ---------- Events ---------- */
+  document.addEventListener('DOMContentLoaded', () => {
+    $('#unlock-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const code = $('#passcode').value.trim();
+      if (!code) return;
+      unlock(code, $('#remember').checked);
+    });
+
+    $$('.nav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const view = btn.dataset.view;
+        if (view === 'today') {
+          state.selectedDate = latestDay().date;
+          state.category = 'all';
+        }
+        state.query = '';
+        $('#search').value = '';
+        $('#clear-search').hidden = true;
+        showView(view);
+        closeDrawer();
+      });
+    });
+
+    $('#brand-link').addEventListener('click', e => {
+      e.preventDefault();
+      state.selectedDate = latestDay().date;
+      state.category = 'all';
+      state.query = '';
+      $('#search').value = '';
+      $('#clear-search').hidden = true;
+      showView('today');
+    });
+
+    let timer = null;
+    $('#search').addEventListener('input', e => {
+      const q = e.target.value;
+      state.query = q;
+      $('#clear-search').hidden = !q;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!q.trim()) {
+          if (state.view === 'search') {
+            state.selectedDate = state.selectedDate || latestDay().date;
+            showView('today');
+          }
+          return;
+        }
+        state.category = 'all';
+        showView('search');
+      }, 160);
+    });
+    $('#clear-search').addEventListener('click', () => {
+      $('#search').value = '';
+      state.query = '';
+      $('#clear-search').hidden = true;
+      if (state.view === 'search') showView('today');
+      $('#search').focus();
+    });
+
+    $('#lock-btn').addEventListener('click', lock);
+    $('#mobile-lock-btn').addEventListener('click', lock);
+    $('#mobile-menu-btn').addEventListener('click', openDrawer);
+    $('#drawer-close').addEventListener('click', closeDrawer);
+    $('#drawer-mask').addEventListener('click', closeDrawer);
+
+    const saved = localStorage.getItem(KEY_STORAGE);
+    if (saved) {
+      unlock(saved, true);
+    } else {
+      $('#passcode').focus();
+    }
+  });
+})();
