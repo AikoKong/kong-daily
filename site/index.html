@@ -8,7 +8,7 @@
   <title>少琪 · 日知｜个人资讯台</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261230d">
 </head>
 <body>
   <div id="lock" class="lock-screen">
@@ -17,7 +17,7 @@
     <div class="lock-card">
       <div class="lock-kicker">PRIVATE DAILY BRIEF</div>
       <div class="lock-mark">少琪<span>·</span>日知</div>
-      <p class="lock-sub">个人资讯台 · 每天 20+ 条高质量资讯</p>
+      <p class="lock-sub">个人资讯台 · 每天 40 条高质量资讯（四栏各 10 条）</p>
       <form id="unlock-form" autocomplete="off">
         <label for="passcode">访问码</label>
         <input id="passcode" name="passcode" type="password" inputmode="numeric" autocomplete="off" placeholder="输入 8 位访问码" maxlength="32" required>
@@ -75,7 +75,7 @@
           <input id="search" type="search" placeholder="搜索标题、摘要、来源、反馈…" autocomplete="off" aria-label="搜索历史资讯">
           <button id="clear-search" class="clear-search" aria-label="清空搜索" hidden>×</button>
         </div>
-        <div class="topbar-note">私人资讯台 · 每天 20+ 条资讯，自动归档</div>
+        <div class="topbar-note">私人资讯台 · 每天 40 条资讯，自动归档</div>
       </header>
 
       <section id="today-view" class="view">
@@ -151,28 +151,34 @@
 
       <footer class="footer">
         <span>少琪 · 日知</span>
-        <span>个人资讯台 · 每日 20+ 条资讯，播客负责精选，网站负责全面</span>
+        <span>个人资讯台 · 每日 40 条资讯（四栏各 10 条），播客负责精选，网站负责全面</span>
       </footer>
     </main>
   </div>
 
   <template id="card-template">
-    <article class="news-card">
-      <div class="card-top">
+    <article class="news-card compact">
+      <div class="card-bar">
         <span class="cat-badge"></span>
+        <span class="card-track" hidden></span>
+        <span class="card-title-text"></span>
         <span class="card-date"></span>
+        <a class="card-origin" target="_blank" rel="noopener" hidden>原文 ↗</a>
+        <button class="card-toggle" type="button" aria-expanded="false" aria-label="展开详情">
+          <span class="card-toggle-text">展开</span><span class="card-chevron" aria-hidden="true">⌄</span>
+        </button>
       </div>
-      <h3 class="card-title"><a target="_blank" rel="noopener"></a></h3>
-      <p class="card-summary"></p>
-      <button class="expand-btn" type="button">展开全文</button>
-      <div class="card-highlight"><span class="tag">核心看点</span><p></p></div>
-      <div class="card-why"><span class="tag">为什么值得关注</span><p></p></div>
-      <div class="card-me"><span class="tag">对少琪有什么用</span><p></p></div>
-      <div class="card-official" hidden></div>
-      <div class="card-source"></div>
+      <div class="card-detail" hidden>
+        <p class="card-summary"></p>
+        <div class="card-highlight"><span class="tag">核心看点</span><p></p></div>
+        <div class="card-why"><span class="tag">为什么值得关注</span><p></p></div>
+        <div class="card-me"><span class="tag">对少琪有什么用</span><p></p></div>
+        <div class="card-official" hidden></div>
+        <div class="card-source"></div>
+      </div>
     </article>
   </template>
 
-  <script src="js/app.js" defer></script>
+  <script src="js/app.js?v=20261230d" defer></script>
 </body>
 </html>

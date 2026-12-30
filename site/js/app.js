@@ -4,27 +4,27 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const CAT_ORDER = ['ai', 'coding', 'companies', 'tools', 'industry', 'research', 'china', 'world', 'local'];
+  const CAT_ORDER = ['ai', 'research', 'china', 'world', 'coding', 'companies', 'tools', 'industry', 'local'];
   const CAT_NAME = {
-    ai: 'AI、大模型与 Agent',
-    coding: 'AI Coding、Codex、GitHub 与开源项目',
-    companies: '国内外科技公司动态',
-    tools: '数据分析、自动化与编程工具',
-    industry: '互联网与产业趋势',
-    research: '学术研究与前沿技术',
+    ai: 'AI与科学技术',
+    research: '学术研究与科研、前沿技术',
     china: '中国就业形势',
-    world: '国际就业形势',
-    local: '成都 / 宜宾本地玩乐'
+    world: '海外就业形势',
+    coding: 'AI Coding、开源', companies: '科技公司动态', tools: '数据工具',
+    industry: '产业趋势', local: '成都 / 宜宾本地玩乐'
   };
   const CAT_BADGE = {
-    ai: 'AI · Agent', coding: 'AI Coding · 开源', companies: '科技公司',
-    tools: '数据工具', industry: '产业趋势', research: '前沿研究',
-    china: '中国就业', world: '国际就业', local: '本地玩乐'
+    ai: 'AI与科技', research: '学术科研', china: '中国就业', world: '海外就业',
+    coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
   };
   const CAT_SHORT = {
-    ai: 'AI 大模型', coding: 'AI Coding', companies: '科技公司',
-    tools: '数据工具', industry: '产业趋势', research: '前沿研究',
-    china: '中国就业', world: '国际就业', local: '本地玩乐'
+    ai: 'AI与科学技术', research: '学术科研', china: '中国就业', world: '海外就业',
+    coding: 'AI Coding', companies: '科技公司', tools: '数据工具', industry: '产业趋势', local: '本地玩乐'
+  };
+  const TRACK_LABEL = { transport: '交通运输与物流', general: '综合前沿' };
+  const catBadgeText = item => {
+    const base = CAT_BADGE[item.cat] || item.catName || '';
+    return item.track && TRACK_LABEL[item.track] ? `${base} · ${TRACK_LABEL[item.track]}` : base;
   };
   const KEY_STORAGE = 'kong_news_code_v1';
 
@@ -38,7 +38,8 @@
     audioEl: null,
     audioUrl: null,
     audioDate: null,
-    audioToken: 0
+    audioToken: 0,
+    audioAbort: null
   };
 
   /* ---------- Helpers ---------- */
@@ -116,7 +117,15 @@
     ['Daily AI Thread', ['dailyaithread']], ['Molroo', ['molroo']],
     ['TechSifted', ['techsifted']], ["Tom’s Hardware", ['tomshardware']],
     ["Tom's Hardware", ['tomshardware']], ['SK hynix', ['skhynix']],
-    ['Dev Community', ['dev.to']], ['Valley Morning', ['podcasts.apple']]
+    ['Dev Community', ['dev.to']], ['Valley Morning', ['podcasts.apple']],
+    ['教育部', ['smartedu', 'moe.gov']], ['国家大学生就业服务平台', ['smartedu']],
+    ['国新办', ['scio.gov']], ['中国就业网', ['chinajob']], ['OpenNash', ['opennash']],
+    ['AI Redundancy', ['airedundancytoolkit']], ['jobdata', ['jobdata']], ['WEF', ['weforum']],
+    ['界面', ['jiemian']], ['Smithsonian', ['smithsonianmag']], ['SiliconANGLE', ['siliconangle']],
+    ['丁香通', ['biomart']], ['Post Labor', ['postlaboreconomics']], ['Anadolu', ['anadoluajans']],
+    ['日本', ['chinaview', 'eeo.com']], ['澳大利亚', ['news.cn', 'cnfin']],
+    ['chinaview', ['chinaview']], ['新华社', ['news.cn', 'xinhuanet', 'chinaview']],
+    ['城市', ['cityam']], ['Euronews', ['euronews']], ['财新', ['caixin']]
   ];
   const SOURCE_STOP = new Set(['the', 'and', 'for', 'with', 'news', 'daily', 'morning', 'briefing', 'official', 'center', 'help', 'developers', 'website', 'www', 'com', 'http', 'https', 'html', 'podcasts']);
   function sourceScore(label, url) {
@@ -281,43 +290,57 @@
     const badge = $('.cat-badge', node);
     badge.textContent = ctx.badge || CAT_BADGE[cat] || cat;
     badge.title = CAT_NAME[cat] || '';
+    const trackEl = $('.card-track', node);
+    if (item.track && TRACK_LABEL[item.track]) {
+      trackEl.textContent = TRACK_LABEL[item.track];
+      trackEl.dataset.track = item.track;
+      trackEl.hidden = false;
+    } else {
+      trackEl.hidden = true;
+    }
     const dateEl = $('.card-date', node);
     let dateText = '';
     if (item.published_at && item.event_at && item.event_at !== item.published_at) {
       dateText = `事件 ${fmtDate(item.event_at)} · 报道 ${fmtDate(item.published_at)}`;
     } else if (item.published_at) {
-      dateText = `${fmtDate(item.published_at)} 发布`;
+      dateText = `报道 ${fmtDate(item.published_at)}`;
     }
-    dateEl.textContent = dateText + (ctx.day ? ` · 第 ${ctx.day.issue} 期` : '');
-    if (!dateText && ctx.day) dateEl.textContent = `${fmtDate(ctx.day.date)} · 第 ${ctx.day.issue} 期`;
+    dateEl.textContent = dateText;
+    dateEl.title = dateText;
 
-    const titleLink = $('.card-title a', node);
+    const bar = $('.card-bar', node);
+    const detail = $('.card-detail', node);
+    const toggle = $('.card-toggle', node);
+    const toggleText = $('.card-toggle-text', node);
+    const titleEl = $('.card-title-text', node);
+    const originLink = $('.card-origin', node);
     const url = item.source_url || (item.urls && item.urls[0]) || '';
-    titleLink.textContent = item.title || '';
+    titleEl.textContent = item.title || '';
+    titleEl.title = item.title || '';
+    if (ctx.query) titleEl.innerHTML = highlight(item.title || '', ctx.query);
     if (url) {
-      titleLink.href = url;
-      titleLink.target = '_blank';
-      titleLink.rel = 'noopener';
+      originLink.href = url;
+      originLink.hidden = false;
     } else {
-      titleLink.removeAttribute('href');
+      originLink.hidden = true;
     }
-    if (ctx.query) titleLink.innerHTML = highlight(item.title || '', ctx.query);
+
+    const setOpen = open => {
+      node.classList.toggle('open', !!open);
+      detail.hidden = !open;
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.setAttribute('aria-label', open ? '收起详情' : '展开详情');
+      toggleText.textContent = open ? '收起' : '展开';
+    };
+    bar.addEventListener('click', e => {
+      if (e.target.closest('a')) return;
+      setOpen(!node.classList.contains('open'));
+    });
+    setOpen(!!ctx.expanded);
 
     const summary = $('.card-summary', node);
     const text = item.summary || '';
     if (ctx.query) summary.innerHTML = highlight(text, ctx.query); else summary.textContent = text;
-    const expandBtn = $('.expand-btn', node);
-    if (text.length > 110) {
-      summary.classList.add('clamped');
-      expandBtn.hidden = false;
-      expandBtn.textContent = '展开全文';
-      expandBtn.addEventListener('click', () => {
-        const clamped = summary.classList.toggle('clamped');
-        expandBtn.textContent = clamped ? '展开全文' : '收起';
-      });
-    } else {
-      expandBtn.hidden = true;
-    }
 
     const hlBox = $('.card-highlight', node);
     if (item.highlight) {
@@ -390,9 +413,9 @@
       if (extra.length) {
         const wrap = document.createElement('details');
         wrap.className = 'more-links';
-        const summary = document.createElement('summary');
-        summary.textContent = `另有 ${extra.length} 个来源链接`;
-        wrap.appendChild(summary);
+        const summaryEl = document.createElement('summary');
+        summaryEl.textContent = `另有 ${extra.length} 个来源链接`;
+        wrap.appendChild(summaryEl);
         const list = document.createElement('div');
         list.className = 'more-link-list';
         extra.forEach((u, idx) => {
@@ -420,15 +443,15 @@
     $('#hero-weekday').textContent = day.weekday || '';
     $('#hero-date').textContent = fmtDate(day.date);
     if (isSite) {
-      const podNote = day.podcast ? `本期播客 3+3+3+2 已同步，音频在资讯标题右侧，播客独有内容在页面底部。` : '';
-      $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，覆盖 ${catsCount} 个领域。播客负责精选，网站负责全面；${podNote}`;
+      const podNote = day.podcast ? '本期播客 3+3+3+2 已同步，音频在「今日全部资讯」标题右侧，播客独有内容在页面底部。' : '';
+      $('#hero-deck').textContent = `本期收录 ${all.length} 条高质量资讯，分 4 个栏目：AI与科学技术、学术研究与科研、中国就业形势、海外就业形势各 10 条。播客负责精选，网站负责全面；${podNote}`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${all.length}</b><span>条资讯</span></div>
-        <div class="stat"><b>${catsCount}</b><span>个领域</span></div>
+        <div class="stat"><b>${catsCount}</b><span>个栏目</span></div>
         <div class="stat"><b>${day.issue}</b><span>第几期</span></div>
         <div class="stat"><b>${state.payload.days.length}</b><span>累计期数</span></div>`;
     } else {
-      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 20+ 条。`;
+      $('#hero-deck').textContent = `本期共 ${news} 条新闻 + ${local} 条本地玩乐${day.duration ? `，音频 ${day.duration}` : ''}。这是扩容前的播客存档，新一期起网站每天展示 40 条资讯。`;
       $('#hero-stats').innerHTML = `
         <div class="stat"><b>${news}</b><span>条新闻</span></div>
         <div class="stat"><b>${local}</b><span>条本地玩乐</span></div>
@@ -448,10 +471,10 @@
     };
     all.filter(i => i.is_top).forEach(add);
     if (isSite) {
-      for (const key of ['ai', 'companies', 'research', 'coding', 'tools', 'industry']) {
+      for (const key of ['ai', 'research', 'china', 'world']) {
         const c = (day.categories || []).find(x => x.key === key);
         if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
-        if (picked.length >= 3) break;
+        if (picked.length >= 4) break;
       }
     } else {
       for (const key of ['ai', 'china', 'world']) {
@@ -459,17 +482,17 @@
         if (c && c.items && c.items.length) add({ ...c.items[0], cat: key });
       }
     }
-    picked.slice(0, 3).forEach((it, idx) => {
+    picked.slice(0, isSite ? 4 : 3).forEach((it, idx) => {
       const a = document.createElement('a');
       a.className = 'hl-item';
       a.href = it.source_url || (it.urls && it.urls[0]) || '#';
       a.target = '_blank';
       a.rel = 'noopener';
-      a.innerHTML = `<div class="hl-top"><span class="hl-cat">${esc(CAT_BADGE[it.cat] || it.catName || '')}</span><span class="hl-rank">0${idx + 1}</span></div><div class="hl-title">${esc(it.title)}</div>`;
+      a.innerHTML = `<div class="hl-top"><span class="hl-cat">${esc(catBadgeText(it))}</span><span class="hl-rank">0${idx + 1}</span></div><div class="hl-title">${esc(it.title)}</div>`;
       hl.appendChild(a);
     });
     $('#feed-title').textContent = realToday ? '今日全部资讯' : (isLatest ? '最新一期全部资讯' : `${fmtDate(day.date)} 全部资讯`);
-    $('#feed-date-note').textContent = `${fmtDate(day.date)} · 共 ${all.length} 条`;
+    $('#feed-date-note').textContent = `${fmtDate(day.date)} · 共 ${all.length} 条 · 点击条目展开`;
   }
 
   function renderTimeline(day) {
@@ -493,7 +516,7 @@
       a.href = url;
       a.target = '_blank';
       a.rel = 'noopener';
-      a.innerHTML = `<span class="tl-date">${esc(fmtDateShort(item.published_at))}</span><span class="tl-dot cat-${esc(item.cat)}"></span><span class="tl-body"><span class="tl-cat">${esc(CAT_BADGE[item.cat] || item.catName || '')}</span><span class="tl-title">${esc(item.title)}</span></span>`;
+      a.innerHTML = `<span class="tl-date">${esc(fmtDateShort(item.published_at))}</span><span class="tl-dot cat-${esc(item.cat)}"></span><span class="tl-body"><span class="tl-cat">${esc(catBadgeText(item))}</span><span class="tl-title">${esc(item.title)}</span></span>`;
       wrap.appendChild(a);
     });
   }
@@ -526,7 +549,7 @@
     root.innerHTML = '';
     const cats = (day.categories || []).filter(c => state.category === 'all' || c.key === state.category);
     if (!cats.length) {
-      root.innerHTML = '<div class="empty-state"><strong>这个类别今天没有内容</strong>换一个分类看看。</div>';
+      root.innerHTML = '<div class="empty-state"><strong>这个栏目今天没有内容</strong>换一个栏目看看。</div>';
       return;
     }
     const withItems = cats.filter(c => c.items && c.items.length);
@@ -534,18 +557,16 @@
       root.innerHTML = '<div class="empty-state"><strong>这里还没有资讯</strong>等下一期更新。</div>';
       return;
     }
-    const singleCat = withItems.length === 1 && state.category !== 'all';
     const container = document.createElement('div');
-    container.className = 'feed' + (singleCat ? ' single-col' : '');
+    container.className = 'feed single-col';
     for (const cat of withItems) {
       const head = document.createElement('div');
       head.className = 'cat-head';
-      head.style.gridColumn = '1 / -1';
       head.innerHTML = `<span class="cat-dot cat-${esc(cat.key)}"></span><h3>${esc(CAT_NAME[cat.key] || cat.name)}</h3><span class="cat-count">${cat.items.length} 条</span><span class="cat-line"></span>`;
       container.appendChild(head);
       cat.items.forEach((item, idx) => {
         const card = renderCard({ ...item, cat: cat.key, catName: CAT_NAME[cat.key] }, { day, query });
-        card.style.animationDelay = `${Math.min(idx * 35, 240)}ms`;
+        card.style.animationDelay = `${Math.min(idx * 22, 160)}ms`;
         container.appendChild(card);
       });
     }
@@ -560,6 +581,10 @@
 
   function stopAudio() {
     state.audioToken = (state.audioToken || 0) + 1;
+    if (state.audioAbort) {
+      try { state.audioAbort.abort(); } catch {}
+      state.audioAbort = null;
+    }
     const a = state.audioEl;
     if (a) {
       try { a.pause(); } catch {}
@@ -590,37 +615,82 @@
 
     slot.hidden = false;
     slot.innerHTML = '';
-    const player = document.createElement('div');
-    player.className = 'audio-player';
-    player.innerHTML = `
-      <button type="button" class="audio-play" aria-label="播放本期音频">
-        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
-        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>
-      </button>
-      <div class="audio-body">
-        <div class="audio-head">
-          <span class="audio-title">本期音频</span>
-          <span class="audio-duration">${esc(meta.duration_text || '')}</span>
+    const shell = document.createElement('div');
+    shell.className = 'audio-shell';
+    shell.innerHTML = `
+      <div class="audio-player">
+        <button type="button" class="audio-play" aria-label="播放本期音频">
+          <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
+          <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>
+        </button>
+        <div class="audio-body">
+          <div class="audio-head">
+            <span class="audio-title">本期音频</span>
+            <span class="audio-duration">${esc(meta.duration_text || '')}</span>
+          </div>
+          <input type="range" class="audio-range" min="0" max="${totalFromMeta || 100}" step="0.1" value="0" aria-label="播放进度">
         </div>
-        <input type="range" class="audio-range" min="0" max="${totalFromMeta || 100}" step="0.1" value="0" aria-label="播放进度">
+        <span class="audio-time">0:00</span>
+        <button type="button" class="audio-speed" title="切换播放速度">1×</button>
       </div>
-      <span class="audio-time">0:00</span>
-      <button type="button" class="audio-speed" title="切换播放速度">1×</button>`;
-    slot.appendChild(player);
+      <div class="audio-progress" hidden>
+        <div class="audio-progress-track" role="progressbar" aria-label="音频加载进度" aria-valuemin="0" aria-valuemax="100">
+          <div class="audio-progress-fill"></div>
+        </div>
+        <span class="audio-progress-text" aria-live="polite"></span>
+      </div>`;
+    slot.appendChild(shell);
 
-    const audio = new Audio();
-    audio.preload = 'none';
-    state.audioEl = audio;
-    state.audioDate = day.date;
-
+    const player = $('.audio-player', shell);
     const playBtn = $('.audio-play', player);
     const range = $('.audio-range', player);
     const timeEl = $('.audio-time', player);
     const durEl = $('.audio-duration', player);
     const speedBtn = $('.audio-speed', player);
+    const progressBox = $('.audio-progress', shell);
+    const progressTrack = $('.audio-progress-track', progressBox);
+    const progressFill = $('.audio-progress-fill', progressBox);
+    const progressText = $('.audio-progress-text', progressBox);
+
+    const audio = new Audio();
+    audio.preload = 'none';
+    audio.playsInline = true;
+    audio.setAttribute('playsinline', '');
+    state.audioEl = audio;
+    state.audioDate = day.date;
+
     let speed = 1;
     let total = totalFromMeta || 0;
+    let pendingPlay = false;
+    let loadingPromise = null;
+    let progressHideTimer = null;
     const hasSrc = () => !!audio.getAttribute('src');
+
+    const setProgress = (pct, label, mode = 'loading') => {
+      clearTimeout(progressHideTimer);
+      progressBox.hidden = false;
+      progressBox.classList.toggle('indeterminate', pct == null);
+      progressBox.classList.toggle('error', mode === 'error');
+      if (pct == null) {
+        progressFill.style.width = '';
+        progressTrack.removeAttribute('aria-valuenow');
+      } else {
+        const v = Math.max(0, Math.min(100, pct));
+        progressFill.style.width = `${v}%`;
+        progressTrack.setAttribute('aria-valuenow', String(Math.round(v)));
+      }
+      progressText.textContent = label;
+    };
+    const hideProgress = (delay = 350) => {
+      clearTimeout(progressHideTimer);
+      if (!delay) {
+        progressBox.hidden = true;
+        return;
+      }
+      progressHideTimer = setTimeout(() => {
+        if (myToken === state.audioToken) progressBox.hidden = true;
+      }, delay);
+    };
 
     const setPlaying = playing => {
       player.classList.toggle('playing', playing);
@@ -635,8 +705,30 @@
         if (!player.dataset.dragging) range.value = Math.min(cur, total);
         range.style.setProperty('--p', `${Math.min(100, cur / total * 100)}%`);
       }
-      durEl.textContent = meta.duration_text || (total > 0 ? fmtAudioTime(total) : '');
     };
+
+    function tryPlay() {
+      if (myToken !== state.audioToken || !hasSrc()) return;
+      audio.playbackRate = speed;
+      let p;
+      try { p = audio.play(); } catch (e) {
+        setPlaying(false);
+        setProgress(100, '播放失败，点播放按钮重试', 'error');
+        return;
+      }
+      if (p && typeof p.catch === 'function') {
+        p.catch(err => {
+          if (myToken !== state.audioToken) return;
+          console.warn('audio play blocked', err);
+          setPlaying(false);
+          if (err && err.name === 'NotAllowedError') {
+            setProgress(100, '已加载，再点一下播放按钮');
+          } else {
+            setProgress(100, '播放失败，点播放按钮重试', 'error');
+          }
+        });
+      }
+    }
 
     audio.addEventListener('loadedmetadata', () => {
       if (isFinite(audio.duration) && audio.duration > 0) {
@@ -645,65 +737,166 @@
       }
       updateTime();
     });
+    audio.addEventListener('durationchange', () => {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        total = audio.duration;
+        range.max = total;
+      }
+    });
+    audio.addEventListener('canplay', () => {
+      if (myToken !== state.audioToken) return;
+      player.classList.remove('loading');
+      if (pendingPlay) {
+        pendingPlay = false;
+        tryPlay();
+      } else if (audio.paused) {
+        hideProgress(500);
+      } else {
+        hideProgress(120);
+      }
+    });
+    audio.addEventListener('playing', () => {
+      if (myToken !== state.audioToken) return;
+      player.classList.remove('loading');
+      hideProgress(100);
+    });
+    audio.addEventListener('waiting', () => {
+      if (myToken !== state.audioToken || audio.paused) return;
+      setProgress(null, '缓冲中…');
+    });
+    audio.addEventListener('stalled', () => {
+      if (myToken !== state.audioToken || audio.paused) return;
+      setProgress(null, '网络较慢，缓冲中…');
+    });
     audio.addEventListener('timeupdate', updateTime);
-    audio.addEventListener('play', () => setPlaying(true));
-    audio.addEventListener('pause', () => setPlaying(false));
-    audio.addEventListener('ended', () => {
+    audio.addEventListener('play', () => {
+      if (myToken !== state.audioToken) return;
+      setPlaying(true);
+      hideProgress(150);
+    });
+    audio.addEventListener('pause', () => {
+      if (myToken !== state.audioToken) return;
       setPlaying(false);
+    });
+    audio.addEventListener('ended', () => {
+      if (myToken !== state.audioToken) return;
+      setPlaying(false);
+      pendingPlay = false;
       timeEl.textContent = '0:00';
       range.value = 0;
       range.style.setProperty('--p', '0%');
+      hideProgress(0);
     });
     audio.addEventListener('error', () => {
       if (myToken !== state.audioToken) return;
       player.classList.remove('loading');
       setPlaying(false);
-      durEl.textContent = '加载失败，稍后再试';
+      pendingPlay = false;
+      loadingPromise = null;
+      if (state.audioUrl) {
+        URL.revokeObjectURL(state.audioUrl);
+        state.audioUrl = null;
+      }
+      try { audio.removeAttribute('src'); audio.load(); } catch {}
+      setProgress(100, '播放失败，点播放按钮重试', 'error');
     });
 
     async function ensureLoaded() {
       if (hasSrc()) return true;
-      if (!state.audioKey || myToken !== state.audioToken) return false;
-      player.classList.add('loading');
-      try {
-        const res = await fetch(`${meta.file}?ts=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`audio ${res.status}`);
-        const buf = await res.arrayBuffer();
-        if (myToken !== state.audioToken) return false;
-        const bytes = new Uint8Array(buf);
-        if (bytes.length < 13) throw new Error('audio payload invalid');
-        const iv = bytes.slice(0, 12);
-        const ct = bytes.slice(12);
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, state.audioKey, ct);
-        if (myToken !== state.audioToken) return false;
-        const blob = new Blob([plain], { type: meta.mime || 'audio/mp4' });
-        state.audioUrl = URL.createObjectURL(blob);
-        audio.src = state.audioUrl;
-        audio.preload = 'auto';
-        audio.playbackRate = speed;
-        audio.load();
-        return true;
-      } catch (e) {
-        console.error(e);
-        if (myToken === state.audioToken) {
-          player.classList.remove('loading');
-          durEl.textContent = '加载失败，稍后再试';
-        }
+      if (loadingPromise) return loadingPromise;
+      if (!state.audioKey || myToken !== state.audioToken) {
+        setProgress(100, '登录已过期，请重新输入访问码', 'error');
         return false;
       }
+      const ac = new AbortController();
+      state.audioAbort = ac;
+      player.classList.add('loading');
+      setProgress(null, '正在加载音频…');
+      loadingPromise = (async () => {
+        try {
+          const res = await fetch(`${meta.file}?ts=${Date.now()}`, { cache: 'no-store', signal: ac.signal });
+          if (!res.ok) throw new Error(`audio ${res.status}`);
+          const totalBytes = Number(res.headers.get('content-length') || 0);
+          let bytes;
+          if (res.body && res.body.getReader) {
+            const reader = res.body.getReader();
+            const chunks = [];
+            let received = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (myToken !== state.audioToken) {
+                try { reader.cancel(); } catch {}
+                return false;
+              }
+              chunks.push(value);
+              received += value.length;
+              if (totalBytes > 0) {
+                const pct = Math.min(99, Math.round(received / totalBytes * 100));
+                setProgress(pct, `加载中 ${pct}%`);
+              } else {
+                setProgress(null, `加载中 ${(received / 1048576).toFixed(1)} MB`);
+              }
+            }
+            bytes = new Uint8Array(received);
+            let offset = 0;
+            for (const c of chunks) { bytes.set(c, offset); offset += c.length; }
+          } else {
+            bytes = new Uint8Array(await res.arrayBuffer());
+          }
+          if (myToken !== state.audioToken) return false;
+          if (bytes.length < 13) throw new Error('audio payload invalid');
+          setProgress(100, '下载完成，正在解密…');
+          const iv = bytes.slice(0, 12);
+          const ct = bytes.slice(12);
+          const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, state.audioKey, ct);
+          if (myToken !== state.audioToken) return false;
+          setProgress(100, '即将播放…');
+          const blob = new Blob([plain], { type: meta.mime || 'audio/mp4' });
+          if (state.audioUrl) {
+            URL.revokeObjectURL(state.audioUrl);
+            state.audioUrl = null;
+          }
+          state.audioUrl = URL.createObjectURL(blob);
+          audio.src = state.audioUrl;
+          audio.preload = 'auto';
+          audio.playbackRate = speed;
+          audio.load();
+          player.classList.remove('loading');
+          return true;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return false;
+          console.error(e);
+          if (myToken === state.audioToken) {
+            player.classList.remove('loading');
+            pendingPlay = false;
+            setProgress(100, '加载失败，点播放按钮重试', 'error');
+          }
+          return false;
+        } finally {
+          if (state.audioAbort === ac) state.audioAbort = null;
+          loadingPromise = null;
+        }
+      })();
+      return loadingPromise;
     }
 
-    playBtn.addEventListener('click', async () => {
-      if (audio.paused) {
-        if (!hasSrc()) {
-          const ok = await ensureLoaded();
-          if (!ok) return;
-        }
-        player.classList.remove('loading');
-        try { await audio.play(); } catch (e) { console.error(e); }
-      } else {
+    playBtn.addEventListener('click', () => {
+      if (!audio.paused) {
         audio.pause();
+        return;
       }
+      if (hasSrc()) {
+        if (audio.readyState >= 2) {
+          tryPlay();
+        } else {
+          pendingPlay = true;
+          if (!player.classList.contains('loading')) setProgress(100, '正在准备播放…');
+        }
+        return;
+      }
+      pendingPlay = true;
+      ensureLoaded();
     });
 
     range.addEventListener('input', () => {
@@ -719,7 +912,13 @@
         const ok = await ensureLoaded();
         if (!ok) return;
       }
-      if (hasSrc() && isFinite(audio.duration)) audio.currentTime = Math.min(cur, audio.duration || cur);
+      if (hasSrc()) {
+        const apply = () => {
+          if (isFinite(audio.duration)) audio.currentTime = Math.min(cur, audio.duration || cur);
+        };
+        if (audio.readyState >= 1) apply();
+        else audio.addEventListener('loadedmetadata', apply, { once: true });
+      }
     });
     speedBtn.addEventListener('click', () => {
       const speeds = [1, 1.25, 1.5, 0.8];
@@ -729,6 +928,12 @@
     });
 
     updateTime();
+    // 提前在后台拉取并解密音频（约 7 MB）：等用户点播放时 src 已就绪，
+    // 能在点击手势内同步调用 audio.play()，避免移动端因异步加载后被拦截自动播放。
+    setTimeout(() => {
+      if (myToken !== state.audioToken || hasSrc() || loadingPromise) return;
+      ensureLoaded();
+    }, 220);
   }
 
   function renderPodcastExtras(day) {
@@ -798,12 +1003,18 @@
       btn.className = 'archive-card';
       let top = [];
       if (isSite) {
-        top = all.filter(i => i.is_top).slice(0, 3);
-        if (top.length < 3) {
-          for (const key of ['ai', 'companies', 'research', 'coding', 'tools', 'industry']) {
+        const seenTop = new Set();
+        const pushTop = it => {
+          const key = it.source_url || it.title;
+          if (!it || seenTop.has(key) || top.length >= 4) return;
+          seenTop.add(key);
+          top.push(it);
+        };
+        all.filter(i => i.is_top).forEach(pushTop);
+        if (top.length < 4) {
+          for (const key of ['ai', 'research', 'china', 'world']) {
             const c = (day.categories || []).find(x => x.key === key);
-            if (c && c.items && c.items.length) top.push({ ...c.items[0], cat: key });
-            if (top.length >= 3) break;
+            if (c && c.items && c.items.length) pushTop({ ...c.items[0], cat: key });
           }
         }
       } else {
@@ -967,7 +1178,7 @@
         const grid = document.createElement('div');
         grid.className = 'search-grid';
         hits.forEach(({ item }) => {
-          grid.appendChild(renderCard(item, { day, query: q }));
+          grid.appendChild(renderCard(item, { day, query: q, expanded: true }));
         });
         group.appendChild(grid);
         root.appendChild(group);

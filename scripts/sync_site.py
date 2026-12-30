@@ -42,14 +42,13 @@ AUDIO_BITRATE = "48k"
 TZ_SH = timezone(timedelta(hours=8))
 CATS = {"ai": "AI 科学技术", "china": "中国就业形势", "world": "国际就业形势", "local": "成都 / 宜宾本地玩乐"}
 SITE_CATS = {
-    "ai": "AI、大模型与 Agent",
-    "coding": "AI Coding、Codex、GitHub 与开源项目",
-    "companies": "国内外科技公司动态",
-    "tools": "数据分析、自动化与编程工具",
-    "industry": "互联网与产业趋势",
-    "research": "学术研究与前沿技术",
+    "ai": "AI与科学技术",
+    "research": "学术研究与科研、前沿技术",
+    "china": "中国就业形势",
+    "world": "海外就业形势",
 }
-SITE_MIN_ITEMS = 20
+SITE_MIN_ITEMS = 40
+SITE_MIN_PER_CAT = 10
 ITERATIONS = 210_000
 
 
@@ -104,7 +103,7 @@ def load_days() -> list[dict]:
 
 
 def load_site_days() -> dict[str, dict]:
-    """读取网站扩容主数据（data/website/YYYY-MM-DD.json），每天必须至少 20 条。"""
+    """读取网站扩容主数据（data/website/YYYY-MM-DD.json）：固定四类、每类至少 10 条、总计至少 40 条。"""
     days: dict[str, dict] = {}
     if not WEBSITE_DIR.exists():
         return days
@@ -125,12 +124,24 @@ def load_site_days() -> dict[str, dict]:
         total = 0
         primary_seen = set()
         title_seen = set()
+        cat_seen = set()
+        cat_counts = {k: 0 for k in SITE_CATS}
+        research_tracks = {"transport": 0, "general": 0}
         for cat in d["categories"]:
             k = cat.get("key")
             if k not in SITE_CATS:
                 raise SystemExit(f"[错误] {d['date']} / 网站数据出现未知分类 {k!r}")
+            if k in cat_seen:
+                raise SystemExit(f"[错误] {d['date']} 出现重复分类 {k!r}")
+            cat_seen.add(k)
             cat["name"] = SITE_CATS[k]
             for item in cat.get("items", []):
+                cat_counts[k] += 1
+                if k == "research":
+                    track = item.get("track")
+                    if track not in ("transport", "general"):
+                        raise SystemExit(f"[错误] {d['date']} / research 条目「{(item.get('title') or '')[:24]}」必须设置 track=transport 或 general")
+                    research_tracks[track] += 1
                 title = (item.get("title") or "").strip()
                 urls = [u for u in (item.get("urls") or []) if isinstance(u, str) and u.startswith("http")]
                 if not title:
@@ -158,6 +169,14 @@ def load_site_days() -> dict[str, dict]:
                 primary_seen.add(key_url)
                 title_seen.add(key_title)
                 total += 1
+        missing_cats = [k for k in SITE_CATS if k not in cat_seen]
+        if missing_cats:
+            raise SystemExit(f"[错误] {d['date']} 缺少分类: {missing_cats}")
+        short_cats = {k: n for k, n in cat_counts.items() if n < SITE_MIN_PER_CAT}
+        if short_cats:
+            raise SystemExit(f"[错误] {d['date']} 每类至少 {SITE_MIN_PER_CAT} 条，当前不足: {short_cats}")
+        if research_tracks["transport"] < 5 or research_tracks["general"] < 5:
+            raise SystemExit(f"[错误] {d['date']} research 必须交通运输与物流（transport）和综合前沿（general）各至少 5 条，当前: {research_tracks}")
         if total < SITE_MIN_ITEMS:
             raise SystemExit(f"[错误] {d['date']} 网站资讯只有 {total} 条，少于每天至少 {SITE_MIN_ITEMS} 条的要求")
         order = {k: i for i, k in enumerate(SITE_CATS)}
@@ -451,7 +470,7 @@ def main() -> None:
         "site": {
             "title": "少琪 · 日知",
             "owner": "孔少琪",
-            "tagline": "每天 20+ 条高质量资讯 · 播客负责精选，网站负责全面",
+            "tagline": "每天 40 条高质量资讯 · 学术科研兼顾交通物流与综合前沿 · 播客负责精选，网站负责全面",
         },
         "days": days,
         "feedback": feedback,
