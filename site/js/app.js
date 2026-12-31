@@ -637,11 +637,11 @@
         <span class="audio-time">0:00</span>
         <button type="button" class="audio-speed" title="切换播放速度">1×</button>
       </div>
-      <div class="audio-progress" hidden>
+      <div class="audio-progress">
         <div class="audio-progress-track" role="progressbar" aria-label="音频加载进度" aria-valuemin="0" aria-valuemax="100">
           <div class="audio-progress-fill"></div>
         </div>
-        <span class="audio-progress-text" aria-live="polite"></span>
+        <span class="audio-progress-text" aria-live="polite">等待加载…</span>
       </div>`;
     slot.appendChild(shell);
 
@@ -667,12 +667,9 @@
     let total = totalFromMeta || 0;
     let pendingPlay = false;
     let loadingPromise = null;
-    let progressHideTimer = null;
     const hasSrc = () => !!audio.getAttribute('src');
 
     const setProgress = (pct, label, mode = 'loading') => {
-      clearTimeout(progressHideTimer);
-      progressBox.hidden = false;
       progressBox.classList.toggle('indeterminate', pct == null);
       progressBox.classList.toggle('error', mode === 'error');
       if (pct == null) {
@@ -685,16 +682,7 @@
       }
       progressText.textContent = label;
     };
-    const hideProgress = (delay = 350) => {
-      clearTimeout(progressHideTimer);
-      if (!delay) {
-        progressBox.hidden = true;
-        return;
-      }
-      progressHideTimer = setTimeout(() => {
-        if (myToken === state.audioToken) progressBox.hidden = true;
-      }, delay);
-    };
+    const markLoaded = () => setProgress(100, '已加载 100%');
 
     const setPlaying = playing => {
       player.classList.toggle('playing', playing);
@@ -750,19 +738,16 @@
     audio.addEventListener('canplay', () => {
       if (myToken !== state.audioToken) return;
       player.classList.remove('loading');
+      markLoaded();
       if (pendingPlay) {
         pendingPlay = false;
         tryPlay();
-      } else if (audio.paused) {
-        hideProgress(500);
-      } else {
-        hideProgress(120);
       }
     });
     audio.addEventListener('playing', () => {
       if (myToken !== state.audioToken) return;
       player.classList.remove('loading');
-      hideProgress(100);
+      markLoaded();
     });
     audio.addEventListener('waiting', () => {
       if (myToken !== state.audioToken || audio.paused) return;
@@ -776,11 +761,12 @@
     audio.addEventListener('play', () => {
       if (myToken !== state.audioToken) return;
       setPlaying(true);
-      hideProgress(150);
+      markLoaded();
     });
     audio.addEventListener('pause', () => {
       if (myToken !== state.audioToken) return;
       setPlaying(false);
+      if (hasSrc()) markLoaded();
     });
     audio.addEventListener('ended', () => {
       if (myToken !== state.audioToken) return;
@@ -789,7 +775,7 @@
       timeEl.textContent = '0:00';
       range.value = 0;
       range.style.setProperty('--p', '0%');
-      hideProgress(0);
+      markLoaded();
     });
     audio.addEventListener('error', () => {
       if (myToken !== state.audioToken) return;
@@ -932,6 +918,7 @@
     });
 
     updateTime();
+    setProgress(0, '等待加载…');
     // 提前在后台拉取并解密音频（约 7 MB）：等用户点播放时 src 已就绪，
     // 能在点击手势内同步调用 audio.play()，避免移动端因异步加载后被拦截自动播放。
     setTimeout(() => {
